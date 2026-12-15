@@ -11,7 +11,8 @@ async function tabDeck() {
       <p class="muted">Kolom: <b>deck, bab, kanji, hiragana, arti_indonesia</b>. Tabel dari Word
       (No | Kata | Cara baca | Arti) juga bisa dipakai, cukup tambahkan kolom <b>bab</b>.</p>
       <div class="baris-aksi"><button class="btn" id="bTpl">Unduh template Excel</button></div>
-      <label>Nama deck (dipakai jika kolom deck kosong)<input id="iDeck" value="${esc(DECK_DEFAULT)}"></label>
+      <label>Nama deck (dipakai jika kolom deck kosong)<input id="iDeck" list="listDeck" value="${esc(DECK_DEFAULT)}"></label>
+      <datalist id="listDeck"></datalist>
       <label>File Excel (.xlsx)<input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label>
       <div id="pratinjau"></div></div>
     <div class="panel"><h3>Deck yang sudah ada</h3><div id="daftarDeck"><p class="muted">Memuat…</p></div></div>`);
@@ -74,6 +75,8 @@ async function daftarDeck() {
   const box = document.getElementById('daftarDeck');
   const [d, st] = await Promise.all([sb.from('decks').select('*').order('urutan').order('id'), sb.rpc('struktur_deck')]);
   const decks = cek(d) || [], struk = cek(st) || [];
+  const dl = document.getElementById('listDeck');
+  if (dl) dl.innerHTML = decks.map(dk => `<option value="${esc(dk.nama)}">`).join('');
   if (!decks.length) { box.innerHTML = '<p class="muted">Belum ada deck. Unggah file Excel di atas.</p>'; return; }
   box.innerHTML = decks.map(dk => {
     const s = struk.filter(x => Number(x.deck_id) === dk.id);

@@ -7,7 +7,7 @@ const { DECK_DEFAULT, BUCKET, layout, bacaExcel, nilaiForm, daftarGambar,
   cariAtauBuatDeck, petaDeck, daftarPesan } = U;
 
 /* =========== SOAL TUGAS =========== */
-const ALIAS_SOAL = { deck: 'deck', bidang: 'deck', bab: 'bab', set: 'set', nomorset: 'set',
+const ALIAS_SOAL = { deck: 'deck', bidang: 'deck', jenis: 'jenis', kategori: 'jenis', bab: 'bab', set: 'set', nomorset: 'set',
   no: 'no', nomor: 'no', nomorsoal: 'no', tipe: 'tipe', jenis: 'tipe', soal: 'soal', pertanyaan: 'soal',
   gambar: 'gambar', pilihana: 'a', pilihanb: 'b', pilihanc: 'c', pilihand: 'd',
   jawaban: 'jawaban', kunci: 'jawaban', kuncijawaban: 'jawaban', terjemahan: 'terjemahan', penjelasan: 'penjelasan' };
@@ -36,16 +36,21 @@ function unduhTemplateSoal() {
   XLSX.writeFile(wb, 'template_soal_mainichi.xlsx');
 }
 
-function cekSoal(rows, deckDefault, adaGambar) {
+function cekSoal(rows, deckDefault, adaGambar, jenisDefault = 'tugas') {
   const err = [], warn = [], ok = [], lihat = new Set();
   for (const r of rows) {
     const deck = (r.deck || deckDefault || '').trim();
-    const bab = Number(r.bab), set = Number(r.set), no = Number(r.no);
+    const jRaw = (r.jenis || '').toLowerCase().replace(/[^a-z]/g, '');
+    const jenis = jRaw ? (/^(tryout|to)$/.test(jRaw) ? 'tryout' : jRaw === 'tugas' ? 'tugas' : '') : jenisDefault;
+    const bab = r.bab === '' && jenis === 'tryout' ? 0 : Number(r.bab);
+    const set = Number(r.set), no = Number(r.no);
     const tipe = (r.tipe || 'BS').toUpperCase().replace(/[^A-Z]/g, '');
     const jwb = (r.jawaban || '').toUpperCase().trim().charAt(0);
     const e = [];
     if (!deck) e.push('deck kosong');
-    if (!Number.isInteger(bab) || bab < 1) e.push('bab bukan angka');
+    if (!jenis) e.push('jenis harus tugas atau tryout');
+    if (jenis === 'tugas' && (!Number.isInteger(bab) || bab < 1)) e.push('bab bukan angka');
+    if (jenis === 'tryout' && (!Number.isInteger(bab) || bab < 0)) e.push('bab tidak valid');
     if (!Number.isInteger(set) || set < 1) e.push('set bukan angka');
     if (!Number.isInteger(no) || no < 1) e.push('no bukan angka');
     if (!['BS', 'PG'].includes(tipe)) e.push('tipe harus BS atau PG');
@@ -58,17 +63,17 @@ function cekSoal(rows, deckDefault, adaGambar) {
     }
     if (r.gambar && /\s/.test(r.gambar)) e.push('nama gambar tidak boleh mengandung spasi');
     if (e.length) { err.push(`Baris ${r._baris}: ${e.join(', ')}`); continue; }
-    const k = `${deck}|${bab}|${set}|${no}`;
-    if (lihat.has(k)) { err.push(`Baris ${r._baris}: nomor ${no} muncul dua kali di Bab ${bab} Set ${set}`); continue; }
+    const k = `${deck}|${jenis}|${bab}|${set}|${no}`;
+    if (lihat.has(k)) { err.push(`Baris ${r._baris}: nomor ${no} muncul dua kali di ${jenis === 'tryout' ? 'Try Out' : 'Bab ' + bab} Set ${set}`); continue; }
     lihat.add(k);
     if (r.gambar && !adaGambar.has(r.gambar)) warn.push(`Baris ${r._baris}: gambar "${r.gambar}" belum diunggah`);
-    ok.push({ deck, bab, set, nomor: no, tipe, soal: r.soal, gambar: r.gambar || null,
+    ok.push({ deck, jenis, bab, set, nomor: no, tipe, soal: r.soal, gambar: r.gambar || null,
       pilihan_a: tipe === 'PG' ? r.a || null : null, pilihan_b: tipe === 'PG' ? r.b || null : null,
       pilihan_c: tipe === 'PG' ? r.c || null : null, pilihan_d: tipe === 'PG' ? r.d || null : null,
       jawaban: jwb, terjemahan: r.terjemahan || null, penjelasan: r.penjelasan || null });
   }
   const grup = {};
-  ok.forEach(s => { (grup[s.deck + '\u0001' + s.bab + '\u0001' + s.set] ||= []).push(s); });
+  ok.forEach(s => { (grup[s.deck + '\u0001' + s.jenis + '\u0001' + s.bab + '\u0001' + s.set] ||= []).push(s); });
   return { ok, err, warn, grup };
 }
 
@@ -87,10 +92,17 @@ async function tabTugas() {
       <p class="muted">Kolom: <b>deck, bab, set, no, tipe, soal, gambar, pilihan_a–d, jawaban, terjemahan, penjelasan</b>.
       Furigana ditulis <code>漢字（かんじ）</code>. Unggah gambar dulu di tab "Gambar Soal" supaya pratinjau lengkap.</p>
       <div class="baris-aksi"><button class="btn" id="bTpl">Unduh template Excel</button></div>
-      <label>Nama deck (dipakai jika kolom deck kosong)<input id="iDeck" value="${esc(DECK_DEFAULT)}"></label>
+      <div class="form-baris">
+        <label>Nama deck (dipakai jika kolom deck kosong)<input id="iDeck" list="listDeckSoal" value="${esc(DECK_DEFAULT)}"></label>
+        <label>Jenis soal<select id="iJenis">
+          <option value="tugas">Tugas Pemahaman (per Bab)</option>
+          <option value="tryout">Try Out (terbuka setelah semua tugas selesai)</option>
+        </select></label>
+      </div>
+      <datalist id="listDeckSoal"></datalist>
       <label>File Excel (.xlsx)<input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label>
       <div id="pratinjau"></div></div>
-    <div class="panel"><h3>Set soal yang sudah ada</h3><div id="daftarSet"><p class="muted">Memuat…</p></div></div>`);
+    <div class="panel"><h3>Set soal & Try Out yang sudah ada</h3><div id="daftarSet"><p class="muted">Memuat…</p></div></div>`);
   document.getElementById('bTpl').onclick = unduhTemplateSoal;
   document.getElementById('iFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -98,7 +110,8 @@ async function tabTugas() {
     box.innerHTML = '<p class="muted">Membaca file…</p>';
     try {
       const [rows, gb] = await Promise.all([bacaExcel(f, ALIAS_SOAL), daftarGambar()]);
-      const h = cekSoal(rows, document.getElementById('iDeck').value.trim(), new Set(gb.map(g => g.name)));
+      const h = cekSoal(rows, document.getElementById('iDeck').value.trim(), new Set(gb.map(g => g.name)),
+        document.getElementById('iJenis').value);
       tampilPratinjauSoal(box, h);
     } catch (err) { box.innerHTML = `<div class="err">Gagal membaca file: ${esc(err.message)}</div>`; }
   };
@@ -111,8 +124,9 @@ function tampilPratinjauSoal(box, h) {
     ${daftarPesan('Baris bermasalah — perbaiki di Excel lalu unggah ulang', h.err, 'err')}
     ${daftarPesan('Peringatan (boleh disimpan, gambar bisa diunggah nanti)', h.warn, 'warn')}
     <h3>Pratinjau: ${h.ok.length} soal dalam ${grup.length} set</h3>
-    <div class="tabel-wrap"><table><tr><th>Deck</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th>BS / PG</th><th>Bergambar</th></tr>
-    ${grup.map(a => `<tr><td>${esc(a[0].deck)}</td><td>${a[0].bab}</td><td>${a[0].set}</td><td>${a.length}</td>
+    <div class="tabel-wrap"><table><tr><th>Deck</th><th>Jenis</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th>BS / PG</th><th>Bergambar</th></tr>
+    ${grup.map(a => `<tr><td>${esc(a[0].deck)}</td><td>${a[0].jenis === 'tryout' ? '<span class="badge ok">Try Out</span>' : 'Tugas'}</td>
+      <td>${a[0].jenis === 'tryout' ? '—' : a[0].bab}</td><td>${a[0].set}</td><td>${a.length}</td>
       <td>${a.filter(s => s.tipe === 'BS').length} / ${a.filter(s => s.tipe === 'PG').length}</td>
       <td>${a.filter(s => s.gambar).length}</td></tr>`).join('')}</table></div>
     <p class="muted">Contoh tampilan 5 soal pertama:</p>${h.ok.slice(0, 5).map(pratinjauSoalHtml).join('')}
@@ -126,10 +140,10 @@ function tampilPratinjauSoal(box, h) {
       const cache = await petaDeck();
       for (const arr of grup) {
         const did = await cariAtauBuatDeck(arr[0].deck, cache);
-        let st = cek(await sb.from('tugas_set').select('id').eq('deck_id', did).eq('bab', arr[0].bab).eq('nomor_set', arr[0].set).maybeSingle());
-        if (!st) st = cek(await sb.from('tugas_set').insert({ deck_id: did, bab: arr[0].bab, nomor_set: arr[0].set }).select().single());
+        let st = cek(await sb.from('tugas_set').select('id').eq('deck_id', did).eq('jenis', arr[0].jenis).eq('bab', arr[0].bab).eq('nomor_set', arr[0].set).maybeSingle());
+        if (!st) st = cek(await sb.from('tugas_set').insert({ deck_id: did, jenis: arr[0].jenis, bab: arr[0].bab, nomor_set: arr[0].set }).select().single());
         cek(await sb.from('tugas_soal').delete().eq('set_id', st.id));
-        cek(await sb.from('tugas_soal').insert(arr.map(({ deck, bab, set, ...s }) => ({ ...s, set_id: st.id }))));
+        cek(await sb.from('tugas_soal').insert(arr.map(({ deck, jenis, bab, set, ...s }) => ({ ...s, set_id: st.id }))));
       }
       S.peta = null; toast('Soal tersimpan!', 'ok'); tabTugas();
     } catch (err) { toast('Gagal menyimpan: ' + err.message, 'err'); b.disabled = false; b.textContent = 'Coba simpan lagi'; }
@@ -138,13 +152,18 @@ function tampilPratinjauSoal(box, h) {
 
 async function daftarSet() {
   const box = document.getElementById('daftarSet');
-  const [d, t] = await Promise.all([sb.from('decks').select('id,nama'), sb.rpc('struktur_tugas')]);
-  const nama = Object.fromEntries((cek(d) || []).map(x => [x.id, x.nama])), sets = cek(t) || [];
+  const [d, t] = await Promise.all([sb.from('decks').select('id,nama').order('urutan').order('id'), sb.rpc('struktur_tugas')]);
+  const decks = cek(d) || [];
+  const dl = document.getElementById('listDeckSoal');
+  if (dl) dl.innerHTML = decks.map(x => `<option value="${esc(x.nama)}">`).join('');
+  const nama = Object.fromEntries(decks.map(x => [x.id, x.nama])), sets = cek(t) || [];
   if (!sets.length) { box.innerHTML = '<p class="muted">Belum ada soal. Unggah file Excel di atas.</p>'; return; }
-  box.innerHTML = `<div class="tabel-wrap"><table><tr><th>Deck</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th></th></tr>
-    ${sets.map(s => `<tr><td>${esc(nama[s.deck_id] || '?')}</td><td>${s.bab}</td><td>${s.nomor_set}</td><td>${s.jumlah}</td>
+  box.innerHTML = `<div class="tabel-wrap"><table><tr><th>Deck</th><th>Jenis</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th></th></tr>
+    ${sets.map(s => `<tr><td>${esc(nama[s.deck_id] || '?')}</td>
+      <td>${s.jenis === 'tryout' ? '<span class="badge ok">Try Out</span>' : 'Tugas'}</td>
+      <td>${s.jenis === 'tryout' ? '—' : s.bab}</td><td>${s.nomor_set}</td><td>${s.jumlah}</td>
       <td class="aksi"><a class="btn kecil" href="#/admin/set/${s.id}">Lihat & edit</a>
-        <button class="btn kecil bahaya" data-hapus="${s.id}" data-label="Bab ${s.bab} Set ${s.nomor_set}">Hapus</button></td></tr>`).join('')}
+        <button class="btn kecil bahaya" data-hapus="${s.id}" data-label="${s.jenis === 'tryout' ? 'Try Out' : 'Bab ' + s.bab} Set ${s.nomor_set}">Hapus</button></td></tr>`).join('')}
     </table></div>`;
   box.onclick = async e => {
     const b = e.target.closest('[data-hapus]'); if (!b) return;
@@ -181,7 +200,7 @@ async function kelolaSet(setId) {
   const st = cek(t), soal = cek(q) || [];
   const noBaru = soal.reduce((a, s) => Math.max(a, s.nomor), 0) + 1;
   isi.innerHTML = `<p><a href="#/admin/tugas">← Daftar set</a></p>
-    <h3>${esc(st.decks?.nama || '')} · Bab ${st.bab} · Set ${st.nomor_set} (${soal.length} soal)</h3>
+    <h3>${esc(st.decks?.nama || '')} · ${st.jenis === 'tryout' ? 'Try Out' : `Bab ${st.bab}`} · Set ${st.nomor_set} (${soal.length} soal)</h3>
     ${soal.map(formSoal).join('')}${formSoal({ nomor: noBaru })}`;
   isi.onclick = async e => {
     const b = e.target.closest('[data-aksi]'); if (!b) return;

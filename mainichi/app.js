@@ -81,10 +81,17 @@ async function setUser(user) {
 
 function renderTop() {
   if (!S.user) { $top.innerHTML = ''; return; }
+  const gelap = document.body.classList.contains('dark');
   $top.innerHTML = `<a class="brand" href="#/">毎日<b>Mainichi</b></a>
     <nav>${isAdmin() ? '<a href="#/admin">Admin</a>' : ''}
+      <button class="link" id="tTema" title="Mode gelap/terang">${gelap ? '☀️' : '🌙'}</button>
       <button class="link" id="tFuri" title="Tampilkan/sembunyikan furigana">ふりがな</button>
       <button class="link" id="tKeluar">Keluar</button></nav>`;
+  document.getElementById('tTema').onclick = () => {
+    const d = document.body.classList.toggle('dark');
+    localStorage.setItem('mn_tema', d ? 'dark' : 'light');
+    document.getElementById('tTema').textContent = d ? '☀️' : '🌙';
+  };
   document.getElementById('tFuri').onclick = () => {
     const mati = document.body.classList.toggle('tanpa-furigana');
     localStorage.setItem('mn_furi', mati ? '0' : '1');
@@ -180,29 +187,36 @@ function viewDaftar() {
 async function muatPeta(paksa) {
   if (S.peta && !paksa) return S.peta;
   const uid = S.user.id;
-  const [dRes, stRes, tgRes, prRes, thRes, rvRes] = await Promise.all([
+  const [dRes, stRes, tgRes, prRes, thRes] = await Promise.all([
     sb.from('decks').select('id,nama,urutan').eq('aktif', true).order('urutan').order('id'),
     sb.rpc('struktur_deck'),
     sb.rpc('struktur_tugas'),
     sb.from('progress_hari').select('deck_id,bab,hari,lulus,skor_terbaik').eq('user_id', uid),
-    sb.from('tugas_hasil').select('set_id,persen,lulus').eq('user_id', uid),
-    sb.from('srs').select('card_id', { count: 'exact', head: true }).eq('user_id', uid).lte('jatuh_tempo', hariIni())
+    sb.from('tugas_hasil').select('set_id,persen,lulus').eq('user_id', uid)
   ]);
   const decks = cek(dRes), st = cek(stRes) || [], tg = cek(tgRes) || [], pr = cek(prRes) || [], th = cek(thRes) || [];
-  if (rvRes.error) throw new Error(rvRes.error.message);
+  let reviewCount = 0;
+  if (decks.length) {
+    const rvRes = await sb.from('srs').select('card_id, cards!inner(deck_id)', { count: 'exact', head: true })
+      .eq('user_id', uid).lte('jatuh_tempo', hariIni()).in('cards.deck_id', decks.map(d => d.id));
+    if (rvRes.error) throw new Error(rvRes.error.message);
+    reviewCount = rvRes.count || 0;
+  }
 
   for (const d of decks) {
     const units = [];
     const stD = st.filter(x => Number(x.deck_id) === d.id);
     const tgD = tg.filter(x => Number(x.deck_id) === d.id);
-    const babs = [...new Set([...stD.map(x => x.bab), ...tgD.map(x => x.bab)])].sort((a, b) => a - b);
+    const tgReg = tgD.filter(x => (x.jenis || 'tugas') === 'tugas');
+    const tgTry = tgD.filter(x => x.jenis === 'tryout');
+    const babs = [...new Set([...stD.map(x => x.bab), ...tgReg.map(x => x.bab)])].sort((a, b) => a - b);
     for (const bab of babs) {
       for (const h of stD.filter(x => x.bab === bab).sort((a, b) => a.hari - b.hari)) {
         const p = pr.find(x => Number(x.deck_id) === d.id && x.bab === bab && x.hari === h.hari);
         units.push({ jenis: 'hari', deckId: d.id, bab, hari: h.hari, jumlah: Number(h.jumlah),
           lulus: !!p?.lulus, skor: p ? p.skor_terbaik : null });
       }
-      for (const t of tgD.filter(x => x.bab === bab).sort((a, b) => a.nomor_set - b.nomor_set)) {
+      for (const t of tgReg.filter(x => x.bab === bab).sort((a, b) => a.nomor_set - b.nomor_set)) {
         const hs = th.filter(x => Number(x.set_id) === Number(t.id));
         units.push({ jenis: 'tugas', deckId: d.id, bab, setId: Number(t.id), nomorSet: t.nomor_set,
           jumlah: Number(t.jumlah), lulus: hs.some(x => x.lulus),
@@ -211,9 +225,19 @@ async function muatPeta(paksa) {
     }
     let terbuka = true;
     for (const u of units) { u.terbuka = terbuka || isAdmin(); if (!u.lulus) terbuka = false; }
+    const tugasUnits = units.filter(u => u.jenis === 'tugas');
+    const tryoutTerbuka = units.length > 0 && (tugasUnits.length > 0 ? tugasUnits.every(u => u.lulus) : units.every(u => u.lulus));
+    d.tryoutTerbuka = tryoutTerbuka || isAdmin();
+    for (const t of tgTry.sort((a, b) => a.nomor_set - b.nomor_set)) {
+      const hs = th.filter(x => Number(x.set_id) === Number(t.id));
+      units.push({ jenis: 'tryout', deckId: d.id, bab: t.bab, setId: Number(t.id), nomorSet: t.nomor_set,
+        jumlah: Number(t.jumlah), lulus: hs.some(x => x.lulus),
+        skor: hs.length ? Math.max(...hs.map(x => x.persen)) : null,
+        terbuka: d.tryoutTerbuka });
+    }
     d.units = units;
   }
-  S.peta = { decks, review: rvRes.count || 0 };
+  S.peta = { decks, review: reviewCount };
   return S.peta;
 }
 
@@ -222,7 +246,12 @@ async function bolehBuka(pred) {
   for (const d of peta.decks) {
     const u = d.units.find(pred);
     if (u) {
-      if (!u.terbuka) { toast(`Selesaikan materi sebelumnya dulu (minimal ${batas()}%).`, 'err'); go('#/'); return null; }
+      if (!u.terbuka) {
+        toast(u.jenis === 'tryout'
+          ? 'Selesaikan semua tugas terlebih dahulu untuk membuka Try Out.'
+          : `Selesaikan materi sebelumnya dulu (minimal ${batas()}%).`, 'err');
+        go('#/'); return null;
+      }
       return { d, u };
     }
   }
@@ -232,7 +261,9 @@ async function bolehBuka(pred) {
 /* ---------- beranda ---------- */
 function unitHtml(d, u) {
   const kunci = !u.terbuka;
-  const judul = u.jenis === 'hari' ? `Hari ${u.hari} · Kotoba` : `Tugas pemahaman · Set ${u.nomorSet}`;
+  const judul = u.jenis === 'hari' ? `Hari ${u.hari} · Kotoba`
+    : u.jenis === 'tryout' ? `Try Out · Set ${u.nomorSet}`
+    : `Tugas pemahaman · Set ${u.nomorSet}`;
   const info = u.jenis === 'hari' ? `${u.jumlah} kata` : `${u.jumlah} soal`;
   const status = kunci ? '<span class="badge">🔒 Terkunci</span>'
     : u.lulus ? `<span class="badge ok">✓ Lulus ${u.skor}%</span>`
@@ -243,7 +274,7 @@ function unitHtml(d, u) {
     aksi = u.jenis === 'hari'
       ? `<div class="unit-aksi"><a class="btn" href="#/kartu/${d.id}/${u.bab}/${u.hari}">Flashcard</a>
          <a class="btn primary" href="#/kuis/${d.id}/${u.bab}/${u.hari}">Kuis</a></div>`
-      : `<div class="unit-aksi"><a class="btn primary" href="#/tugas/${u.setId}">${u.skor != null ? 'Kerjakan lagi' : 'Kerjakan'}</a></div>`;
+      : `<div class="unit-aksi"><a class="btn primary" href="#/tugas/${u.setId}">${u.skor != null ? 'Kerjakan lagi' : (u.jenis === 'tryout' ? 'Mulai Try Out' : 'Kerjakan')}</a></div>`;
   }
   return `<div class="unit ${kunci ? 'terkunci' : ''}"><div><b>${judul}</b><small>${info}</small></div>${status}${aksi}</div>`;
 }
@@ -257,16 +288,26 @@ async function viewBeranda() {
         <div class="center"><div class="angka">${peta.review}</div><span class="muted">kartu</span></div></a>`
     : `<div class="review-box kosong"><div><b>Review hari ini</b><br><span class="muted">Tidak ada kartu yang perlu diulang. Bagus!</span></div>
         <div class="angka" style="color:var(--ok)">0</div></div>`;
-  if (!peta.decks.length) h += `<div class="card"><p>Belum ada materi. Tunggu guru mengunggah deck.</p></div>`;
+  if (!peta.decks.length) {
+    h += isAdmin()
+      ? `<div class="card"><p>Belum ada materi. Tunggu guru mengunggah deck.</p></div>`
+      : `<div class="card"><p><b>Akun Anda belum memiliki akses bidang SSW / JFT.</b></p>
+          <p class="muted">Minta guru untuk mengatur bidang belajar Anda.</p></div>`;
+  }
 
   for (const d of peta.decks) {
     const tot = d.units.length, sel = d.units.filter(u => u.lulus).length;
-    h += `<section class="deck"><h3>${esc(d.nama)}</h3>
-      <div class="progress"><div style="width:${tot ? sel / tot * 100 : 0}%"></div></div>
+    h += `<section class="deck"><h3>${esc(d.nama)}</h3>`;
+    if (!tot) {
+      h += `<p class="muted">Belum ada materi di bidang ini.</p></section>`;
+      continue;
+    }
+    h += `<div class="progress"><div style="width:${tot ? sel / tot * 100 : 0}%"></div></div>
       <p class="muted">${sel} dari ${tot} tahap selesai · lulus minimal ${batas()}%</p>`;
-    const babs = [...new Set(d.units.map(u => u.bab))];
+    const regUnits = d.units.filter(u => u.jenis !== 'tryout');
+    const babs = [...new Set(regUnits.map(u => u.bab))];
     for (const bab of babs) {
-      const us = d.units.filter(u => u.bab === bab);
+      const us = regUnits.filter(u => u.bab === bab);
       const semua = us.every(u => u.lulus), kunci = !us[0].terbuka;
       const aktif = us.some(u => u.terbuka && !u.lulus);
       const badge = semua ? '<span class="badge ok">✓ Selesai</span>'
@@ -274,6 +315,17 @@ async function viewBeranda() {
         : `<span class="badge warn">${us.filter(u => u.lulus).length}/${us.length}</span>`;
       h += `<details class="bab" ${aktif ? 'open' : ''}><summary><span>Bab ${bab}</span>${badge}</summary>
         ${us.map(u => unitHtml(d, u)).join('')}</details>`;
+    }
+    const tryUnits = d.units.filter(u => u.jenis === 'tryout');
+    if (tryUnits.length) {
+      const semuaTry = tryUnits.every(u => u.lulus), kunciTry = !d.tryoutTerbuka;
+      const aktifTry = d.tryoutTerbuka && !semuaTry;
+      const badgeTry = kunciTry ? '<span class="badge">🔒 Selesaikan semua tugas</span>'
+        : semuaTry ? '<span class="badge ok">✓ Selesai</span>'
+        : `<span class="badge warn">${tryUnits.filter(u => u.lulus).length}/${tryUnits.length}</span>`;
+      h += `<details class="bab tryout-box" ${aktifTry ? 'open' : ''}><summary><span>📝 Try Out</span>${badgeTry}</summary>
+        ${kunciTry ? '<div class="unit muted" style="grid-template-columns:1fr"><small>Try Out baru terbuka setelah semua tugas pemahaman selesai (lulus).</small></div>' : ''}
+        ${tryUnits.map(u => unitHtml(d, u)).join('')}</details>`;
     }
     h += '</section>';
   }
@@ -341,9 +393,11 @@ async function viewKuis(deck, bab, hari) {
 
 async function viewReview() {
   loading();
+  const peta = await muatPeta();
+  const allowed = new Set(peta.decks.map(d => d.id));
   const rows = cek(await sb.from('srs').select('card_id, cards(id,deck_id,kanji,hiragana,arti)')
     .eq('user_id', S.user.id).lte('jatuh_tempo', hariIni()).limit(2000));
-  const kartu = rows.map(r => r.cards).filter(Boolean);
+  const kartu = rows.map(r => r.cards).filter(c => c && allowed.has(c.deck_id));
   if (!kartu.length) {
     $app.innerHTML = `<div class="card center"><h2>Tidak ada review hari ini</h2>
       <p class="muted">Kartu akan muncul di sini setelah kamu mengerjakan kuis.</p>
@@ -468,9 +522,10 @@ function soalHtml(s, n, dipilih, kor) {
 
 async function viewTugas(setId) {
   loading();
-  const r = await bolehBuka(u => u.jenis === 'tugas' && u.setId === setId);
+  const r = await bolehBuka(u => (u.jenis === 'tugas' || u.jenis === 'tryout') && u.setId === setId);
   if (!r) return;
   const { u } = r;
+  const judulTugas = u.jenis === 'tryout' ? `Try Out · Set ${u.nomorSet}` : `Bab ${u.bab} · Tugas Set ${u.nomorSet}`;
   const soal = cek(await sb.rpc('ambil_soal', { p_set: setId })) || [];
   if (!soal.length) { $app.innerHTML = '<div class="card">Set ini belum berisi soal. <a href="#/">Kembali</a></div>'; return; }
   const kunciDraft = `mn_tugas_${S.user.id}_${setId}`;
@@ -481,7 +536,7 @@ async function viewTugas(setId) {
   const urut = acak(soal);
   const adaBS = soal.some(s => s.tipe === 'BS');
 
-  $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>Bab ${u.bab} · Tugas Set ${u.nomorSet}</h2></div>
+  $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>${esc(judulTugas)}</h2></div>
     <p class="muted">${soal.length} soal · lulus minimal ${batas()}% · jawaban tersimpan otomatis</p>
     ${adaBS ? `<div class="petunjuk jp">■ ${rubyTeks('正（ただ）しい場合（ばあい）はA、間違（まちが）っている場合（ばあい）はBを選（えら）びなさい。')}
       <br><span class="muted">Pilih A jika pernyataan benar, B jika salah.</span></div>` : ''}
@@ -520,8 +575,9 @@ async function viewTugas(setId) {
 
 function hasilTugas(u, urut, r) {
   const det = Object.fromEntries((r.detail || []).map(d => [String(d.id), d]));
+  const judulTugas = u.jenis === 'tryout' ? `Try Out · Set ${u.nomorSet}` : `Bab ${u.bab} · Tugas Set ${u.nomorSet}`;
   $app.innerHTML = `<div class="card hasil ${r.lulus ? 'ok' : 'gagal'}">
-      <p class="muted">Bab ${u.bab} · Tugas Set ${u.nomorSet}</p>
+      <p class="muted">${esc(judulTugas)}</p>
       <div class="skor">${r.persen}%</div><p>${r.benar} dari ${r.total} benar</p>
       ${r.lulus ? '<p class="lulus-teks">Lulus! Materi berikutnya sudah terbuka.</p>'
         : `<p class="gagal-teks">Belum lulus. Minimal ${batas()}%. Baca pembahasan di bawah, lalu kerjakan lagi.</p>`}
@@ -571,6 +627,7 @@ async function router() {
   }
   sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY);
   if (localStorage.getItem('mn_furi') === '0') document.body.classList.add('tanpa-furigana');
+  if (localStorage.getItem('mn_tema') === 'dark') document.body.classList.add('dark');
   try {
     const { data } = await sb.auth.getSession();
     if (data.session) await setUser(data.session.user);
