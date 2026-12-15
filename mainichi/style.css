@@ -111,6 +111,7 @@ td input{padding:6px 8px;min-width:100px}
 .form-baris>*{flex:1;min-width:120px}
 .pratinjau-soal{background:#fff;border:1px dashed var(--garis);border-radius:8px;padding:8px;line-height:2.2;margin-bottom:10px}
 .deck-blok{border-top:1px solid var(--garis);padding-top:10px;margin-top:10px}
+.upload-jurusan{background:#faf8f3;border:1px dashed var(--garis);border-radius:10px;padding:12px;margin:10px 0}
 .filter-bar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;align-items:center}
 .filter-bar>*{flex:1;min-width:140px}
 .filter-bar .btn{flex:0 0 auto;min-width:auto}
@@ -127,7 +128,7 @@ details.tryout-box{border-color:#fdba74}
 body.dark{--bg:#121417;--teks:#e6edf3;--muted:#9aa4b2;--utama:#fb923c;--utama2:#f97316;--ok:#4ade80;--okbg:#143523;--salah:#f87171;--salahbg:#3b1616;--garis:#2b313a}
 body.dark #topbar,body.dark .card,body.dark .panel,body.dark details.bab,body.dark .btn,body.dark .muka,body.dark .soal-kartu,body.dark .soal,body.dark table,body.dark .tabs a,body.dark .footer-kirim,body.dark .modal-card,body.dark input,body.dark select,body.dark textarea{background:#1b1f26;color:var(--teks)}
 body.dark .btn.primary,body.dark .tabs a.aktif{background:var(--utama);border-color:var(--utama);color:#121417}
-body.dark .muka.belakang,body.dark .form-soal,body.dark th{background:#222730}
+body.dark .muka.belakang,body.dark .form-soal,body.dark th,body.dark .upload-jurusan{background:#222730}
 body.dark .review-box,body.dark .petunjuk{background:#2b1f14;border-color:#7c3a14}
 body.dark .review-box.kosong{background:#1b1f26;border-color:var(--garis)}
 body.dark .koreksi,body.dark code,body.dark .pratinjau-soal{background:#252a33}

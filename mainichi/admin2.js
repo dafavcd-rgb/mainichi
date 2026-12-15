@@ -7,25 +7,27 @@ const { DECK_DEFAULT, layout, bagiHari, bacaExcel, nilaiForm, cariAtauBuatDeck, 
 
 async function tabDeck() {
   const isi = layout('deck', `
-    <div class="panel"><h3>Unggah deck dari Excel</h3>
-      <p class="muted">Kolom: <b>deck, bab, kanji, hiragana, arti_indonesia</b>. Tabel dari Word
-      (No | Kata | Cara baca | Arti) juga bisa dipakai, cukup tambahkan kolom <b>bab</b>.</p>
-      <div class="baris-aksi"><button class="btn" id="bTpl">Unduh template Excel</button></div>
-      <label>Nama deck (dipakai jika kolom deck kosong)<input id="iDeck" list="listDeck" value="${esc(DECK_DEFAULT)}"></label>
-      <datalist id="listDeck"></datalist>
-      <label>File Excel (.xlsx)<input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label>
-      <div id="pratinjau"></div></div>
-    <div class="panel"><h3>Deck yang sudah ada</h3><div id="daftarDeck"><p class="muted">Memuat…</p></div></div>`);
+    <div class="panel"><h3>Template & Tambah Jurusan</h3>
+      <p class="muted">Kolom Excel: <b>bab, kanji, hiragana, arti_indonesia</b> (kolom <b>deck</b> boleh dikosongkan karena sudah diunggah langsung di masing-masing jurusan di bawah). Tabel dari Word (No | Kata | Cara baca | Arti) juga bisa dipakai, cukup tambahkan kolom <b>bab</b>.</p>
+      <div class="baris-aksi">
+        <button class="btn" id="bTpl">Unduh template Excel</button>
+      </div>
+      <div class="form-baris" style="align-items:flex-end;margin-top:10px">
+        <label style="margin:0">Tambah jurusan / bidang baru<input id="iJurusanBaru" placeholder="contoh: SSW Restoran"></label>
+        <button class="btn primary" id="bTambahJurusan" style="flex:0 0 auto">Tambah jurusan</button>
+      </div>
+    </div>
+    <div class="panel"><h3>Upload & Kelola Kotoba per Jurusan</h3><div id="daftarDeck"><p class="muted">Memuat…</p></div></div>`);
   document.getElementById('bTpl').onclick = unduhTemplateKartu;
-  document.getElementById('iFile').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    const box = document.getElementById('pratinjau');
-    box.innerHTML = '<p class="muted">Membaca file…</p>';
-    try {
-      const rows = await bacaExcel(f, ALIAS_KARTU);
-      const h = cekKartu(rows, document.getElementById('iDeck').value.trim());
-      tampilPratinjauKartu(box, h, () => tabDeck());
-    } catch (err) { box.innerHTML = `<div class="err">Gagal membaca file: ${esc(err.message)}</div>`; }
+  document.getElementById('bTambahJurusan').onclick = async () => {
+    const inp = document.getElementById('iJurusanBaru');
+    const nama = inp.value.trim();
+    if (!nama) return toast('Masukkan nama jurusan terlebih dahulu', 'err');
+    const { error } = await sb.from('decks').insert({ nama, urutan: 99, aktif: true });
+    if (error) return toast(error.message, 'err');
+    inp.value = ''; S.peta = null;
+    toast(`Jurusan "${nama}" ditambahkan`, 'ok');
+    daftarDeck();
   };
   await daftarDeck();
 }
@@ -75,44 +77,59 @@ async function daftarDeck() {
   const box = document.getElementById('daftarDeck');
   const [d, st] = await Promise.all([sb.from('decks').select('*').order('urutan').order('id'), sb.rpc('struktur_deck')]);
   const decks = cek(d) || [], struk = cek(st) || [];
-  const dl = document.getElementById('listDeck');
-  if (dl) dl.innerHTML = decks.map(dk => `<option value="${esc(dk.nama)}">`).join('');
-  if (!decks.length) { box.innerHTML = '<p class="muted">Belum ada deck. Unggah file Excel di atas.</p>'; return; }
+  if (!decks.length) { box.innerHTML = '<p class="muted">Belum ada jurusan. Tambahkan di atas.</p>'; return; }
   box.innerHTML = decks.map(dk => {
     const s = struk.filter(x => Number(x.deck_id) === dk.id);
     const babs = [...new Set(s.map(x => x.bab))];
     const total = s.reduce((a, x) => a + Number(x.jumlah), 0);
-    return `<div class="deck-blok" data-id="${dk.id}">
-      <div class="form-baris"><label>Nama deck<input name="nama" value="${esc(dk.nama)}"></label>
+    return `<div class="deck-blok" data-id="${dk.id}" data-nama="${esc(dk.nama)}">
+      <div class="form-baris"><label>Nama jurusan / deck<input name="nama" value="${esc(dk.nama)}"></label>
         <label style="max-width:110px">Urutan<input name="urutan" type="number" value="${dk.urutan}"></label>
         <label style="max-width:170px">Tampil ke murid
           <input name="aktif" type="checkbox" ${dk.aktif ? 'checked' : ''} style="width:auto;margin-left:8px"></label></div>
-      <div class="baris-aksi"><button class="btn kecil primary" data-aksi="simpan">Simpan deck</button>
-        <button class="btn kecil bahaya" data-aksi="hapus">Hapus deck</button></div>
+      <div class="baris-aksi"><button class="btn kecil primary" data-aksi="simpan">Simpan jurusan</button>
+        <button class="btn kecil bahaya" data-aksi="hapus">Hapus jurusan</button></div>
+      <div class="upload-jurusan">
+        <label style="margin:0">Unggah Excel Kotoba ke <b>${esc(dk.nama)}</b>
+          <input type="file" class="iFileDeck" accept=".xlsx,.xls,.csv"></label>
+        <div class="pratinjau-deck"></div>
+      </div>
       <p class="muted">${total} kartu · ${babs.length} bab</p>
-      <div class="tabel-wrap"><table><tr><th>Bab</th><th>Hari</th><th>Jumlah</th><th></th></tr>
+      ${babs.length ? `<div class="tabel-wrap"><table><tr><th>Bab</th><th>Hari</th><th>Jumlah</th><th></th></tr>
       ${babs.map(b => {
         const hs = s.filter(x => x.bab === b);
         return `<tr><td>Bab ${b}</td><td>${hs.map(x => `Hari ${x.hari}: ${x.jumlah}`).join(' · ')}</td>
           <td>${hs.reduce((a, x) => a + Number(x.jumlah), 0)}</td>
           <td><a class="btn kecil" href="#/admin/deck/${dk.id}/${b}">Kelola kartu</a></td></tr>`;
-      }).join('')}</table></div></div>`;
+      }).join('')}</table></div>` : '<p class="muted">Belum ada kotoba di jurusan ini.</p>'}</div>`;
   }).join('');
+  box.onchange = async e => {
+    const inp = e.target.closest('.iFileDeck'); if (!inp) return;
+    const f = inp.files[0]; if (!f) return;
+    const blok = inp.closest('.deck-blok'), namaDeck = blok.dataset.nama;
+    const pv = blok.querySelector('.pratinjau-deck');
+    pv.innerHTML = '<p class="muted">Membaca file…</p>';
+    try {
+      const rows = (await bacaExcel(f, ALIAS_KARTU)).map(r => ({ ...r, deck: namaDeck }));
+      const h = cekKartu(rows, namaDeck);
+      tampilPratinjauKartu(pv, h, () => daftarDeck());
+    } catch (err) { pv.innerHTML = `<div class="err">Gagal membaca file: ${esc(err.message)}</div>`; }
+  };
   box.onclick = async e => {
     const b = e.target.closest('[data-aksi]'); if (!b) return;
     const blok = b.closest('.deck-blok'), id = +blok.dataset.id;
     if (b.dataset.aksi === 'simpan') {
       const v = nilaiForm(blok);
-      if (!v.nama) return toast('Nama deck tidak boleh kosong', 'err');
+      if (!v.nama) return toast('Nama jurusan tidak boleh kosong', 'err');
       const { error } = await sb.from('decks').update({ nama: v.nama, urutan: Number(v.urutan) || 0, aktif: v.aktif }).eq('id', id);
-      error ? toast(error.message, 'err') : toast('Deck disimpan', 'ok');
-      S.peta = null;
+      error ? toast(error.message, 'err') : toast('Jurusan disimpan', 'ok');
+      S.peta = null; daftarDeck();
     } else {
       const nama = blok.querySelector('[name=nama]').value;
-      if (prompt('Menghapus deck juga menghapus SEMUA kartu, soal tugas, dan nilai di deck ini.\nKetik HAPUS untuk melanjutkan:') !== 'HAPUS') return;
+      if (prompt('Menghapus jurusan juga menghapus SEMUA kartu, soal tugas, dan nilai di jurusan ini.\nKetik HAPUS untuk melanjutkan:') !== 'HAPUS') return;
       const { error } = await sb.from('decks').delete().eq('id', id);
       if (error) return toast(error.message, 'err');
-      toast(`Deck "${nama}" dihapus`, 'ok'); S.peta = null; daftarDeck();
+      toast(`Jurusan "${nama}" dihapus`, 'ok'); S.peta = null; daftarDeck();
     }
   };
 }
