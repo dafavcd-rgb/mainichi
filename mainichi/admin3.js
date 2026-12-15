@@ -93,13 +93,16 @@ async function tabTugas() {
       Furigana ditulis <code>漢字（かんじ）</code>. Unggah gambar dulu di tab "Gambar Soal" supaya pratinjau lengkap.</p>
       <div class="baris-aksi"><button class="btn" id="bTpl">Unduh template Excel</button></div>
       <div class="form-baris">
-        <label>Nama deck (dipakai jika kolom deck kosong)<input id="iDeck" list="listDeckSoal" value="${esc(DECK_DEFAULT)}"></label>
+        <label>Jurusan / Deck tujuan<select id="iDeck"><option value="${esc(DECK_DEFAULT)}">${esc(DECK_DEFAULT)}</option></select></label>
         <label>Jenis soal<select id="iJenis">
           <option value="tugas">Tugas Pemahaman (per Bab)</option>
           <option value="tryout">Try Out (terbuka setelah semua tugas selesai)</option>
         </select></label>
       </div>
-      <datalist id="listDeckSoal"></datalist>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:500">
+        <input type="checkbox" id="iPaksaDeck" checked style="width:auto;margin:0">
+        Masukkan semua soal ke jurusan yang dipilih di atas (abaikan kolom deck di Excel agar tidak membuat deck baru)
+      </label>
       <label>File Excel (.xlsx)<input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label>
       <div id="pratinjau"></div></div>
     <div class="panel"><h3>Set soal & Try Out yang sudah ada</h3><div id="daftarSet"><p class="muted">Memuat…</p></div></div>`);
@@ -109,8 +112,11 @@ async function tabTugas() {
     const box = document.getElementById('pratinjau');
     box.innerHTML = '<p class="muted">Membaca file…</p>';
     try {
-      const [rows, gb] = await Promise.all([bacaExcel(f, ALIAS_SOAL), daftarGambar()]);
-      const h = cekSoal(rows, document.getElementById('iDeck').value.trim(), new Set(gb.map(g => g.name)),
+      const deckDipilih = document.getElementById('iDeck').value;
+      const paksaDeck = document.getElementById('iPaksaDeck').checked;
+      const [rowsMentah, gb] = await Promise.all([bacaExcel(f, ALIAS_SOAL), daftarGambar()]);
+      const rows = paksaDeck ? rowsMentah.map(r => ({ ...r, deck: deckDipilih })) : rowsMentah;
+      const h = cekSoal(rows, deckDipilih, new Set(gb.map(g => g.name)),
         document.getElementById('iJenis').value);
       tampilPratinjauSoal(box, h);
     } catch (err) { box.innerHTML = `<div class="err">Gagal membaca file: ${esc(err.message)}</div>`; }
@@ -154,17 +160,66 @@ async function daftarSet() {
   const box = document.getElementById('daftarSet');
   const [d, t] = await Promise.all([sb.from('decks').select('id,nama').order('urutan').order('id'), sb.rpc('struktur_tugas')]);
   const decks = cek(d) || [];
-  const dl = document.getElementById('listDeckSoal');
-  if (dl) dl.innerHTML = decks.map(x => `<option value="${esc(x.nama)}">`).join('');
+  const selDeck = document.getElementById('iDeck');
+  if (selDeck && decks.length) {
+    const prev = selDeck.value;
+    selDeck.innerHTML = decks.map(x => `<option value="${esc(x.nama)}">${esc(x.nama)}</option>`).join('');
+    if (decks.some(x => x.nama === prev)) selDeck.value = prev;
+  }
   const nama = Object.fromEntries(decks.map(x => [x.id, x.nama])), sets = cek(t) || [];
   if (!sets.length) { box.innerHTML = '<p class="muted">Belum ada soal. Unggah file Excel di atas.</p>'; return; }
-  box.innerHTML = `<div class="tabel-wrap"><table><tr><th>Deck</th><th>Jenis</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th></th></tr>
-    ${sets.map(s => `<tr><td>${esc(nama[s.deck_id] || '?')}</td>
+  box.innerHTML = `
+    <div class="filter-bar">
+      <select id="fSetDeck"><option value="">Semua jurusan</option>
+        ${decks.map(x => `<option value="${x.id}">${esc(x.nama)}</option>`).join('')}</select>
+      <select id="fSetJenis"><option value="">Semua jenis</option>
+        <option value="tugas">Tugas</option><option value="tryout">Try Out</option></select>
+      <button class="btn kecil bahaya" id="bHapusBanyak" disabled>Hapus terpilih (0)</button>
+    </div>
+    <div class="tabel-wrap"><table><thead><tr>
+      <th style="width:36px"><input type="checkbox" id="cPilihSemuaSet" style="width:auto;margin:0"></th>
+      <th>Deck</th><th>Jenis</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th></th></tr></thead>
+      <tbody id="tbSet"></tbody></table></div>`;
+
+  const updateHapusBtn = () => {
+    const n = box.querySelectorAll('.cSet:checked').length;
+    const btn = document.getElementById('bHapusBanyak');
+    btn.disabled = n === 0;
+    btn.textContent = `Hapus terpilih (${n})`;
+  };
+
+  function renderSets() {
+    const fd = document.getElementById('fSetDeck').value;
+    const fj = document.getElementById('fSetJenis').value;
+    const filtered = sets.filter(s => (!fd || String(s.deck_id) === fd) && (!fj || (s.jenis || 'tugas') === fj));
+    document.getElementById('cPilihSemuaSet').checked = false;
+    document.getElementById('tbSet').innerHTML = filtered.map(s => `<tr>
+      <td><input type="checkbox" class="cSet" value="${s.id}" style="width:auto;margin:0"></td>
+      <td>${esc(nama[s.deck_id] || '?')}</td>
       <td>${s.jenis === 'tryout' ? '<span class="badge ok">Try Out</span>' : 'Tugas'}</td>
       <td>${s.jenis === 'tryout' ? '—' : s.bab}</td><td>${s.nomor_set}</td><td>${s.jumlah}</td>
       <td class="aksi"><a class="btn kecil" href="#/admin/set/${s.id}">Lihat & edit</a>
-        <button class="btn kecil bahaya" data-hapus="${s.id}" data-label="${s.jenis === 'tryout' ? 'Try Out' : 'Bab ' + s.bab} Set ${s.nomor_set}">Hapus</button></td></tr>`).join('')}
-    </table></div>`;
+        <button class="btn kecil bahaya" data-hapus="${s.id}" data-label="${s.jenis === 'tryout' ? 'Try Out' : 'Bab ' + s.bab} Set ${s.nomor_set}">Hapus</button></td></tr>`).join('')
+      || '<tr><td colspan="7" class="muted">Tidak ada set yang cocok.</td></tr>';
+    updateHapusBtn();
+  }
+  renderSets();
+
+  document.getElementById('fSetDeck').onchange = renderSets;
+  document.getElementById('fSetJenis').onchange = renderSets;
+  document.getElementById('cPilihSemuaSet').onchange = e => {
+    box.querySelectorAll('.cSet').forEach(c => { c.checked = e.target.checked; });
+    updateHapusBtn();
+  };
+  box.onchange = e => { if (e.target.classList.contains('cSet')) updateHapusBtn(); };
+  document.getElementById('bHapusBanyak').onclick = async () => {
+    const ids = [...box.querySelectorAll('.cSet:checked')].map(c => Number(c.value));
+    if (!ids.length) return;
+    if (prompt(`Hapus ${ids.length} set terpilih beserta semua soal DAN nilai murid di set tersebut?\nKetik HAPUS untuk melanjutkan:`) !== 'HAPUS') return;
+    const { error } = await sb.from('tugas_set').delete().in('id', ids);
+    if (error) return toast(error.message, 'err');
+    toast(`${ids.length} set dihapus`, 'ok'); S.peta = null; daftarSet();
+  };
   box.onclick = async e => {
     const b = e.target.closest('[data-hapus]'); if (!b) return;
     if (prompt(`Hapus ${b.dataset.label} beserta semua soal DAN nilai murid di set ini?\nKetik HAPUS untuk melanjutkan:`) !== 'HAPUS') return;
@@ -177,7 +232,10 @@ async function daftarSet() {
 function formSoal(s) {
   const pilih = (n, opsi, v) => `<select name="${n}">${opsi.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
   return `<div class="form-soal" data-id="${s.id || 'baru'}">
-    ${s.id ? pratinjauSoalHtml(s) : '<b>Soal baru</b>'}
+    ${s.id ? `<div class="bar" style="margin-bottom:6px">
+      <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer">
+        <input type="checkbox" class="cSoal" value="${s.id}" style="width:auto;margin:0">
+        <b>Soal #${s.nomor}</b></label></div>${pratinjauSoalHtml(s)}` : '<b>Soal baru</b>'}
     <div class="form-baris">
       <label>No<input name="nomor" type="number" min="1" value="${s.nomor || ''}"></label>
       <label>Tipe${pilih('tipe', ['BS', 'PG'], s.tipe || 'BS')}</label>
@@ -200,8 +258,35 @@ async function kelolaSet(setId) {
   const st = cek(t), soal = cek(q) || [];
   const noBaru = soal.reduce((a, s) => Math.max(a, s.nomor), 0) + 1;
   isi.innerHTML = `<p><a href="#/admin/tugas">← Daftar set</a></p>
-    <h3>${esc(st.decks?.nama || '')} · ${st.jenis === 'tryout' ? 'Try Out' : `Bab ${st.bab}`} · Set ${st.nomor_set} (${soal.length} soal)</h3>
+    <div class="bar">
+      <h3>${esc(st.decks?.nama || '')} · ${st.jenis === 'tryout' ? 'Try Out' : `Bab ${st.bab}`} · Set ${st.nomor_set} (${soal.length} soal)</h3>
+      ${soal.length ? `<div class="baris-aksi">
+        <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="cPilihSemuaSoal" style="width:auto;margin:0"> Pilih semua</label>
+        <button class="btn kecil bahaya" id="bHapusSoalBanyak" disabled>Hapus soal terpilih (0)</button>
+      </div>` : ''}
+    </div>
     ${soal.map(formSoal).join('')}${formSoal({ nomor: noBaru })}`;
+  const updateBtnSoal = () => {
+    const b = document.getElementById('bHapusSoalBanyak'); if (!b) return;
+    const n = isi.querySelectorAll('.cSoal:checked').length;
+    b.disabled = n === 0;
+    b.textContent = `Hapus soal terpilih (${n})`;
+  };
+  const cAll = document.getElementById('cPilihSemuaSoal');
+  if (cAll) cAll.onchange = e => {
+    isi.querySelectorAll('.cSoal').forEach(c => { c.checked = e.target.checked; });
+    updateBtnSoal();
+  };
+  const bDel = document.getElementById('bHapusSoalBanyak');
+  if (bDel) bDel.onclick = async () => {
+    const ids = [...isi.querySelectorAll('.cSoal:checked')].map(c => Number(c.value));
+    if (!ids.length || !confirm(`Hapus ${ids.length} soal terpilih?`)) return;
+    const { error } = await sb.from('tugas_soal').delete().in('id', ids);
+    if (error) return toast(error.message, 'err');
+    toast(`${ids.length} soal dihapus`, 'ok'); S.peta = null; kelolaSet(setId);
+  };
+  isi.onchange = e => { if (e.target.classList.contains('cSoal')) updateBtnSoal(); };
   isi.onclick = async e => {
     const b = e.target.closest('[data-aksi]'); if (!b) return;
     const box = b.closest('.form-soal'), id = box.dataset.id;
