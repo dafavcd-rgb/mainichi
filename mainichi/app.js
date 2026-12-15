@@ -4,7 +4,7 @@
 const C = window.MAINICHI_CONFIG || {};
 const $app = document.getElementById('app');
 const $top = document.getElementById('topbar');
-const S = { user: null, profil: null, pengaturan: { batas_lulus: 90 }, peta: null, onKey: null };
+const S = { user: null, profil: null, pengaturan: { batas_lulus: 90 }, peta: null, onKey: null, cleanup: null };
 let sb = null;
 
 /* ---------- alat bantu ---------- */
@@ -231,7 +231,7 @@ async function muatPeta(paksa) {
     for (const t of tgTry.sort((a, b) => a.nomor_set - b.nomor_set)) {
       const hs = th.filter(x => Number(x.set_id) === Number(t.id));
       units.push({ jenis: 'tryout', deckId: d.id, bab: t.bab, setId: Number(t.id), nomorSet: t.nomor_set,
-        jumlah: Number(t.jumlah), lulus: hs.some(x => x.lulus),
+        jumlah: Number(t.jumlah), waktuMenit: Number(t.waktu_menit || 0), lulus: hs.some(x => x.lulus),
         skor: hs.length ? Math.max(...hs.map(x => x.persen)) : null,
         terbuka: d.tryoutTerbuka });
     }
@@ -258,13 +258,92 @@ async function bolehBuka(pred) {
   toast('Materi tidak ditemukan.', 'err'); go('#/'); return null;
 }
 
+/* ---------- pelacak waktu & kalender belajar ---------- */
+function hitungStreak(aktMap) {
+  const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+  const fmt = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  if (!(aktMap.get(fmt(d)) > 0)) d.setDate(d.getDate() - 1);
+  let s = 0;
+  while (aktMap.get(fmt(d)) > 0) { s++; d.setDate(d.getDate() - 1); }
+  return s;
+}
+function formatDurasi(detik) {
+  const m = Math.round((detik || 0) / 60);
+  if (m < 60) return `${m}m`;
+  return `${Math.floor(m / 60)}j ${m % 60}m`;
+}
+function kalenderBelajar(box, rows) {
+  const aktMap = new Map((rows || []).map(r => [r.tanggal, Number(r.detik || 0)]));
+  const streak = hitungStreak(aktMap);
+  const totalDetik = [...aktMap.values()].reduce((a, b) => a + b, 0);
+  const nowJkt = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+  let thn = nowJkt.getFullYear(), bln = nowJkt.getMonth();
+  const NAMA_BLN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const HARI = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
+
+  function render() {
+    const awal = new Date(thn, bln, 1).getDay();
+    const jmlHari = new Date(thn, bln + 1, 0).getDate();
+    const prefix = `${thn}-${String(bln + 1).padStart(2, '0')}-`;
+    let hariBulan = 0;
+    const cells = [];
+    for (let i = 0; i < awal; i++) cells.push('<div class="kal-sel kosong"></div>');
+    for (let t = 1; t <= jmlHari; t++) {
+      const key = prefix + String(t).padStart(2, '0');
+      const det = aktMap.get(key) || 0;
+      if (det > 0) hariBulan++;
+      const mnt = det > 0 ? Math.max(1, Math.round(det / 60)) : 0;
+      const lv = mnt >= 90 ? 'lv4' : mnt >= 45 ? 'lv3' : mnt >= 15 ? 'lv2' : mnt > 0 ? 'lv1' : '';
+      cells.push(`<div class="kal-sel ${lv}"><b>${t}</b>${mnt > 0 ? `<small>✓${mnt}m</small>` : ''}</div>`);
+    }
+    box.innerHTML = `<div class="kal-box">
+      <div class="kal-pills">
+        <span class="kal-pill">🔥 ${streak} hari konsisten</span>
+        <span class="kal-pill">📅 ${hariBulan} hari bulan ini</span>
+        <span class="kal-pill">⏱️ total ${formatDurasi(totalDetik)}</span>
+      </div>
+      <div class="kal-nav">
+        <button type="button" class="btn kecil" id="kPrev">‹</button>
+        <b>${NAMA_BLN[bln]} ${thn}</b>
+        <button type="button" class="btn kecil" id="kNext">›</button>
+      </div>
+      <div class="kal-hari">${HARI.map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="kal-grid">${cells.join('')}</div>
+      <div class="kal-leg"><span>Kurang</span><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i><span>Rajin</span></div>
+    </div>`;
+    box.querySelector('#kPrev').onclick = () => { bln--; if (bln < 0) { bln = 11; thn--; } render(); };
+    box.querySelector('#kNext').onclick = () => { bln++; if (bln > 11) { bln = 0; thn++; } render(); };
+  }
+  render();
+}
+window.kalenderBelajar = kalenderBelajar;
+window.hitungStreak = hitungStreak;
+window.formatDurasi = formatDurasi;
+
+function mulaiPelacakBelajar() {
+  if (window._pelacakAktif) return;
+  window._pelacakAktif = true;
+  let last = Date.now();
+  const kirim = () => {
+    if (!S.user) { last = Date.now(); return; }
+    const det = Math.floor((Date.now() - last) / 1000);
+    last = Date.now();
+    if (det >= 5) sb.rpc('catat_belajar', { p_detik: Math.min(det, 180) }).catch(() => {});
+  };
+  setInterval(() => { if (!document.hidden && S.user) kirim(); else last = Date.now(); }, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) kirim(); else last = Date.now();
+  });
+}
+
 /* ---------- beranda ---------- */
 function unitHtml(d, u) {
   const kunci = !u.terbuka;
   const judul = u.jenis === 'hari' ? `Hari ${u.hari} · Kotoba`
     : u.jenis === 'tryout' ? `Try Out · Set ${u.nomorSet}`
     : `Tugas pemahaman · Set ${u.nomorSet}`;
-  const info = u.jenis === 'hari' ? `${u.jumlah} kata` : `${u.jumlah} soal`;
+  const info = u.jenis === 'hari' ? `${u.jumlah} kata`
+    : `${u.jumlah} soal${u.waktuMenit ? ` · ⏱️ ${u.waktuMenit} menit` : ''}`;
   const status = kunci ? '<span class="badge">🔒 Terkunci</span>'
     : u.lulus ? `<span class="badge ok">✓ Lulus ${u.skor}%</span>`
     : u.skor != null ? `<span class="badge warn">Terbaik ${u.skor}%</span>`
@@ -281,18 +360,29 @@ function unitHtml(d, u) {
 
 async function viewBeranda() {
   loading();
-  const peta = await muatPeta(true);
+  const [peta, aktRes] = await Promise.all([
+    muatPeta(true),
+    sb.from('aktivitas_harian').select('tanggal,detik').eq('user_id', S.user.id)
+  ]);
+  const aktRows = aktRes.data || [];
   let h = `<h2>Halo, ${esc(S.profil.nama)}</h2>`;
   h += peta.review > 0
     ? `<a class="review-box" href="#/review"><div><b>Review hari ini</b><br><span class="muted">kartu yang perlu diulang</span></div>
         <div class="center"><div class="angka">${peta.review}</div><span class="muted">kartu</span></div></a>`
     : `<div class="review-box kosong"><div><b>Review hari ini</b><br><span class="muted">Tidak ada kartu yang perlu diulang. Bagus!</span></div>
         <div class="angka" style="color:var(--ok)">0</div></div>`;
+  h += `<details class="bab" open><summary><span>📅 Jadwal belajar</span></summary><div id="jadwalBelajar" style="padding:12px"></div></details>`;
   if (!peta.decks.length) {
     h += isAdmin()
       ? `<div class="card"><p>Belum ada materi. Tunggu guru mengunggah deck.</p></div>`
       : `<div class="card"><p><b>Akun Anda belum memiliki akses bidang SSW / JFT.</b></p>
           <p class="muted">Minta guru untuk mengatur bidang belajar Anda.</p></div>`;
+  } else {
+    h += `<a class="review-box kosong" href="#/sulit"><div><b>🎯 Latihan kartu yang sering salah</b><br>
+      <span class="muted">Ulangi kotoba yang paling sering keliru</span></div><span class="badge warn">Latihan →</span></a>
+      <div class="card cari-box"><label style="margin:0">🔍 Cari kotoba (kamus saku)
+        <input id="iCariKata" type="search" placeholder="Ketik kanji, hiragana, atau arti Indonesia…"></label>
+        <div id="hasilCari"></div></div>`;
   }
 
   for (const d of peta.decks) {
@@ -330,6 +420,30 @@ async function viewBeranda() {
     h += '</section>';
   }
   $app.innerHTML = h;
+  const jb = document.getElementById('jadwalBelajar');
+  if (jb) kalenderBelajar(jb, aktRows);
+  const iCari = document.getElementById('iCariKata');
+  if (iCari) {
+    let tmr = null;
+    const jalankanCari = async () => {
+      const q = iCari.value.trim();
+      const box = document.getElementById('hasilCari');
+      if (q.length < 2) { box.innerHTML = q ? '<p class="muted" style="margin:8px 0 0">Ketik minimal 2 huruf…</p>' : ''; return; }
+      box.innerHTML = '<p class="muted" style="margin:8px 0 0">Mencari…</p>';
+      try {
+        const res = cek(await sb.rpc('cari_kotoba', { p_kata: q })) || [];
+        const multiDeck = peta.decks.length > 1;
+        box.innerHTML = res.length
+          ? `<div class="cari-list">${res.map(c => `<div class="cari-item">
+              <div><span class="jp" style="font-size:20px">${rubyKata(c.kanji, c.hiragana)}</span>
+                <small class="muted" style="display:block">${multiDeck ? esc(c.deck_nama) + ' · ' : ''}Bab ${c.bab} · Hari ${c.hari}</small></div>
+              <div style="text-align:right"><b>${esc(c.arti)}</b></div></div>`).join('')}</div>`
+          : '<p class="muted" style="margin:8px 0 0">Kata tidak ditemukan.</p>';
+      } catch (e) { box.innerHTML = `<p class="gagal-teks">${esc(e.message)}</p>`; }
+    };
+    iCari.oninput = () => { clearTimeout(tmr); tmr = setTimeout(jalankanCari, 300); };
+    iCari.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(tmr); jalankanCari(); } };
+  }
 }
 
 /* ---------- flashcard ---------- */
@@ -391,6 +505,29 @@ async function viewKuis(deck, bab, hari) {
     ulang: () => viewKuis(deck, bab, hari) });
 }
 
+async function viewSulit() {
+  loading();
+  const peta = await muatPeta();
+  if (!peta.decks.length) { go('#/'); return; }
+  const rows = cek(await sb.rpc('kartu_sulit_saya', { p_limit: 40 })) || [];
+  if (!rows.length) {
+    $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>Kartu yang sering salah</h2></div>
+      <div class="card center"><p class="lulus-teks">Belum ada kartu yang salah. Bagus!</p>
+      <p class="muted">Daftar ini akan terisi otomatis jika ada kata yang keliru saat kuis atau review.</p>
+      <a class="btn primary full" href="#/">Kembali ke beranda</a></div>`;
+    return;
+  }
+  $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>Kartu yang sering salah (${rows.length})</h2></div>
+    <div class="card"><p class="muted">Kata-kata berikut paling sering salah saat kuis/review. Latihan ini tidak mengubah jadwal review harian.</p>
+      <button class="btn primary big full" id="bMulaiSulit">Mulai Latihan Kuis (${rows.length} kartu)</button></div>
+    <div class="card daftar-salah">${rows.map(k => `<div class="baris">
+      <div><span class="jp">${rubyKata(k.kanji, k.hiragana)}</span><small class="muted" style="display:block">Bab ${k.bab}</small></div>
+      <div style="text-align:right"><b>${esc(k.arti)}</b><small class="gagal-teks" style="display:block">Salah ${k.salah}/${k.total}</small></div>
+    </div>`).join('')}</div>`;
+  document.getElementById('bMulaiSulit').onclick = () => jalankanKuis({
+    jenis: 'latihan', judul: 'Latihan Kartu Sulit', kartu: rows, ulang: viewSulit
+  });
+}
 async function viewReview() {
   loading();
   const peta = await muatPeta();
@@ -471,9 +608,11 @@ async function jalankanKuis(o) {
     }
     S.peta = null;
     const unik = [...new Map(salah.map(k => [k.id, k])).values()];
-    const kelas = o.jenis === 'review' ? '' : (r.lulus ? 'ok' : 'gagal');
+    const kelas = (o.jenis === 'review' || o.jenis === 'latihan') ? '' : (r.lulus ? 'ok' : 'gagal');
     const pesan = o.jenis === 'review'
       ? '<p>Review selesai. Kartu yang salah akan muncul lagi besok.</p>'
+      : o.jenis === 'latihan'
+      ? '<p>Latihan kartu sulit selesai! Terus ulangi kata yang masih salah.</p>'
       : r.lulus ? '<p class="lulus-teks">Lulus! Materi berikutnya sudah terbuka.</p>'
       : `<p class="gagal-teks">Belum lulus. Minimal ${batas()}%. Pelajari flashcard lagi, lalu ulangi kuis.</p>`;
     $app.innerHTML = `<div class="card hasil ${kelas}"><p class="muted">${esc(o.judul)}</p>
@@ -503,7 +642,7 @@ function opsiTugas(s) {
     .filter(v => s['pilihan_' + v.toLowerCase()])
     .map(v => [v, `<span><b>${v}.</b> ${rubyTeks(s['pilihan_' + v.toLowerCase()])}</span>`]);
 }
-function soalHtml(s, n, dipilih, kor) {
+function soalHtml(s, n, dipilih, kor, ragu) {
   const kelas = kor ? (kor.dipilih === kor.jawaban ? 'benar' : 'salah') : '';
   const tombol = opsiTugas(s).map(([v, lbl]) => {
     let c = 'btn';
@@ -511,7 +650,8 @@ function soalHtml(s, n, dipilih, kor) {
     else if (v === dipilih) c += ' dipilih';
     return `<button class="${c}" data-id="${s.id}" data-v="${v}">${lbl}</button>`;
   }).join('');
-  return `<div class="soal ${kelas}" id="s${s.id}"><span class="no">${n + 1}.</span>
+  return `<div class="soal ${kelas}" id="s${s.id}"><div class="bar"><span class="no">${n + 1}.</span>
+      ${!kor && ragu !== undefined ? `<button type="button" class="btn kecil ${ragu ? 'ragu-aktif' : ''}" data-ragu="${s.id}">⚑ Ragu</button>` : ''}</div>
     ${s.gambar ? `<img src="${esc(urlGambar(s.gambar))}" alt="Gambar soal ${n + 1}" loading="lazy">` : ''}
     <div class="teks jp">${rubyTeks(s.soal)}</div>
     <div class="pilih ${s.tipe}">${tombol}</div>
@@ -525,30 +665,62 @@ async function viewTugas(setId) {
   const r = await bolehBuka(u => (u.jenis === 'tugas' || u.jenis === 'tryout') && u.setId === setId);
   if (!r) return;
   const { u } = r;
-  const judulTugas = u.jenis === 'tryout' ? `Try Out · Set ${u.nomorSet}` : `Bab ${u.bab} · Tugas Set ${u.nomorSet}`;
+  const isTO = u.jenis === 'tryout';
+  const judulTugas = isTO ? `Try Out · Set ${u.nomorSet}` : `Bab ${u.bab} · Tugas Set ${u.nomorSet}`;
   const soal = cek(await sb.rpc('ambil_soal', { p_set: setId })) || [];
   if (!soal.length) { $app.innerHTML = '<div class="card">Set ini belum berisi soal. <a href="#/">Kembali</a></div>'; return; }
   const kunciDraft = `mn_tugas_${S.user.id}_${setId}`;
-  let jawab = {};
+  const kunciRagu = `mn_ragu_${S.user.id}_${setId}`;
+  const kunciMulai = `mn_to_mulai_${S.user.id}_${setId}`;
+  let jawab = {}, ragu = {};
   try { jawab = JSON.parse(localStorage.getItem(kunciDraft) || '{}'); } catch { jawab = {}; }
+  try { ragu = JSON.parse(localStorage.getItem(kunciRagu) || '{}'); } catch { ragu = {}; }
   const ids = new Set(soal.map(s => String(s.id)));
   jawab = Object.fromEntries(Object.entries(jawab).filter(([k]) => ids.has(k)));
+  ragu = Object.fromEntries(Object.entries(ragu).filter(([k, v]) => ids.has(k) && v));
   const urut = acak(soal);
   const adaBS = soal.some(s => s.tipe === 'BS');
+  const waktuDetik = (u.waktuMenit || 0) * 60;
+  let timerId = null;
 
   $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>${esc(judulTugas)}</h2></div>
     <p class="muted">${soal.length} soal · lulus minimal ${batas()}% · jawaban tersimpan otomatis</p>
+    ${waktuDetik > 0 ? `<div class="timer-bar" id="timerBar"><span>⏱️ Sisa waktu</span><b id="timerTeks">--:--</b></div>` : ''}
+    ${isTO ? `<details class="card nav-soal" open><summary style="font-weight:700;cursor:pointer">Navigasi Nomor Soal</summary>
+      <div class="nav-grid" id="navGrid">${urut.map((s, n) => `<button type="button" class="nav-no" data-sid="${s.id}">${n + 1}</button>`).join('')}</div></details>` : ''}
     ${adaBS ? `<div class="petunjuk jp">■ ${rubyTeks('正（ただ）しい場合（ばあい）はA、間違（まちが）っている場合（ばあい）はBを選（えら）びなさい。')}
       <br><span class="muted">Pilih A jika pernyataan benar, B jika salah.</span></div>` : ''}
-    <div id="daftar">${urut.map((s, n) => soalHtml(s, n, jawab[s.id])).join('')}</div>
+    <div id="daftar">${urut.map((s, n) => soalHtml(s, n, jawab[s.id], null, isTO ? !!ragu[s.id] : undefined)).join('')}</div>
     <div class="footer-kirim"><span id="jml"></span><button class="btn primary big" id="bKirim">Kirim</button></div>`;
 
   const hitung = () => {
     const n = soal.filter(s => jawab[s.id]).length;
     document.getElementById('jml').textContent = `Terjawab ${n} / ${soal.length}`;
+    if (isTO) {
+      document.querySelectorAll('#navGrid .nav-no').forEach(b => {
+        const sid = b.dataset.sid;
+        b.classList.toggle('terjawab', !!jawab[sid]);
+        b.classList.toggle('ragu', !!ragu[sid]);
+      });
+    }
   };
   hitung();
+  if (isTO) {
+    document.getElementById('navGrid').onclick = e => {
+      const b = e.target.closest('.nav-no'); if (!b) return;
+      document.getElementById('s' + b.dataset.sid)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+  }
   document.getElementById('daftar').onclick = e => {
+    const br = e.target.closest('[data-ragu]');
+    if (br) {
+      const sid = br.dataset.ragu;
+      ragu[sid] = !ragu[sid];
+      if (!ragu[sid]) delete ragu[sid];
+      localStorage.setItem(kunciRagu, JSON.stringify(ragu));
+      br.classList.toggle('ragu-aktif', !!ragu[sid]);
+      hitung(); return;
+    }
     const b = e.target.closest('.pilih .btn');
     if (!b) return;
     jawab[b.dataset.id] = b.dataset.v;
@@ -556,21 +728,53 @@ async function viewTugas(setId) {
     b.parentElement.querySelectorAll('.btn').forEach(x => x.classList.toggle('dipilih', x === b));
     hitung();
   };
+
   const btn = document.getElementById('bKirim');
-  btn.onclick = async () => {
-    const kosong = soal.filter(s => !jawab[s.id]).length;
-    if (kosong ? !confirm(`Masih ada ${kosong} soal yang belum dijawab. Tetap kirim?`) : !confirm('Kirim jawaban sekarang?')) return;
+  let terkirim = false;
+  const kirimSekarang = async (otomatis = false) => {
+    if (terkirim) return;
+    if (!otomatis) {
+      const kosong = soal.filter(s => !jawab[s.id]).length;
+      if (kosong ? !confirm(`Masih ada ${kosong} soal yang belum dijawab. Tetap kirim?`) : !confirm('Kirim jawaban sekarang?')) return;
+    }
+    terkirim = true;
+    clearInterval(timerId); S.cleanup = null;
     btn.disabled = true; btn.textContent = 'Mengirim…';
     try {
       const hasil = cek(await sb.rpc('kirim_tugas', { p_set: setId, p_jawaban: jawab }));
       localStorage.removeItem(kunciDraft);
+      localStorage.removeItem(kunciRagu);
+      localStorage.removeItem(kunciMulai);
       S.peta = null;
       hasilTugas(u, urut, hasil);
     } catch (e) {
+      terkirim = false;
       toast('Gagal mengirim: ' + e.message, 'err');
       btn.disabled = false; btn.textContent = 'Kirim';
     }
   };
+  btn.onclick = () => kirimSekarang(false);
+
+  if (waktuDetik > 0) {
+    let mulai = Number(localStorage.getItem(kunciMulai) || 0);
+    if (!mulai || mulai > Date.now()) { mulai = Date.now(); localStorage.setItem(kunciMulai, String(mulai)); }
+    const updateTimer = () => {
+      const sisa = Math.max(0, Math.ceil((mulai + waktuDetik * 1000 - Date.now()) / 1000));
+      const m = String(Math.floor(sisa / 60)).padStart(2, '0');
+      const d = String(sisa % 60).padStart(2, '0');
+      const el = document.getElementById('timerTeks'), bar = document.getElementById('timerBar');
+      if (el) el.textContent = `${m}:${d}`;
+      if (bar) bar.classList.toggle('peringatan', sisa <= 300);
+      if (sisa <= 0) {
+        clearInterval(timerId);
+        toast('Waktu habis! Jawaban otomatis dikirim.', 'err');
+        kirimSekarang(true);
+      }
+    };
+    updateTimer();
+    timerId = setInterval(updateTimer, 1000);
+    S.cleanup = () => clearInterval(timerId);
+  }
 }
 
 function hasilTugas(u, urut, r) {
@@ -589,6 +793,7 @@ function hasilTugas(u, urut, r) {
 
 /* ---------- router ---------- */
 async function router() {
+  if (S.cleanup) { try { S.cleanup(); } catch {} S.cleanup = null; }
   S.onKey = null;
   const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   document.body.classList.toggle('lebar', p[0] === 'admin');
@@ -602,6 +807,7 @@ async function router() {
       case 'kartu':  return await viewKartu(+p[1], +p[2], +p[3]);
       case 'kuis':   return await viewKuis(+p[1], +p[2], +p[3]);
       case 'review': return await viewReview();
+      case 'sulit':  return await viewSulit();
       case 'tugas':  return await viewTugas(+p[1]);
       case 'admin':
         if (!isAdmin()) return go('#/');
@@ -639,5 +845,6 @@ async function router() {
       setTimeout(() => go('#/login'), 0);
     }
   });
+  mulaiPelacakBelajar();
   router();
 })();

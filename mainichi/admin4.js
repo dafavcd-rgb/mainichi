@@ -60,17 +60,48 @@ async function tabGambar() {
 /* =========== PENGATURAN =========== */
 async function tabPengaturan() {
   const isi = layout('pengaturan', '<p class="muted">Memuat…</p>');
-  const p = cek(await sb.from('pengaturan').select('*').eq('id', 1).single());
+  const [pRes, dRes, kjRes] = await Promise.all([
+    sb.from('pengaturan').select('*').eq('id', 1).single(),
+    sb.from('decks').select('id,nama').order('urutan').order('id'),
+    sb.from('kode_jurusan').select('id,kode,deck_id,decks(nama)').order('kode')
+  ]);
+  const p = cek(pRes), decks = cek(dRes) || [], kodes = cek(kjRes) || [];
   isi.innerHTML = `<div class="panel" id="fp"><h3>Pengaturan kelas</h3>
-      <label>Kode pendaftaran kelas<input name="kode_daftar" value="${esc(p.kode_daftar)}">
-        <small class="muted">Murid wajib mengisi kode ini saat mendaftar. Ganti kodenya setelah semua murid terdaftar.</small></label>
+      <label>Kode pendaftaran umum<input name="kode_daftar" value="${esc(p.kode_daftar)}">
+        <small class="muted">Kode umum (murid yang daftar pakai kode ini perlu diatur jurusannya secara manual).</small></label>
       <label>Nilai minimal lulus (%)<input name="batas_lulus" type="number" min="1" max="100" value="${p.batas_lulus}">
         <small class="muted">Berlaku untuk kuis kotoba dan tugas pemahaman. Kelulusan yang sudah tercatat tidak berubah.</small></label>
       <button class="btn primary" id="bSimpan">Simpan pengaturan</button></div>
+    <div class="panel"><h3>Kode Pendaftaran per Jurusan</h3>
+      <p class="muted">Jika murid mendaftar memakai kode jurusan di bawah, akunnya <b>otomatis</b> langsung masuk ke jurusan tersebut.</p>
+      <div class="form-baris" style="align-items:flex-end">
+        <label style="margin:0">Kode kelas (min. 4 huruf/angka)<input id="iKodeJur" placeholder="contoh: KAI2026" style="text-transform:uppercase"></label>
+        <label style="margin:0">Jurusan tujuan<select id="iDeckJur">${decks.map(d => `<option value="${d.id}">${esc(d.nama)}</option>`).join('')}</select></label>
+        <button class="btn primary" id="bTambahKode" style="flex:0 0 auto">Tambah kode</button>
+      </div>
+      <div class="tabel-wrap" style="margin-top:12px"><table><thead><tr><th>Kode</th><th>Jurusan otomatis</th><th></th></tr></thead>
+        <tbody>${kodes.map(k => `<tr><td><code>${esc(k.kode)}</code></td><td>${esc(k.decks?.nama || '?')}</td>
+          <td class="aksi"><button class="btn kecil bahaya" data-hk="${k.id}">Hapus</button></td></tr>`).join('')
+          || '<tr><td colspan="3" class="muted">Belum ada kode jurusan.</td></tr>'}</tbody></table></div>
+    </div>
     <div class="panel"><h3>Alamat website untuk murid</h3><p><code>${esc(location.origin)}</code></p>
       <h3>Menambah admin baru</h3>
       <p class="muted">Minta orangnya mendaftar seperti murid, lalu jalankan perintah ini di Supabase → SQL Editor:</p>
       <p><code>update public.profiles set role = 'admin' where username = 'namapengguna';</code></p></div>`;
+  document.getElementById('bTambahKode').onclick = async () => {
+    const kode = document.getElementById('iKodeJur').value.trim().toUpperCase();
+    const deck_id = Number(document.getElementById('iDeckJur').value);
+    if (kode.length < 4) return toast('Kode minimal 4 karakter', 'err');
+    const { error } = await sb.from('kode_jurusan').insert({ kode, deck_id });
+    if (error) return toast(error.message, 'err');
+    toast(`Kode ${kode} ditambahkan`, 'ok'); tabPengaturan();
+  };
+  isi.onclick = async e => {
+    const b = e.target.closest('[data-hk]'); if (!b) return;
+    const { error } = await sb.from('kode_jurusan').delete().eq('id', b.dataset.hk);
+    if (error) return toast(error.message, 'err');
+    toast('Kode dihapus', 'ok'); tabPengaturan();
+  };
   document.getElementById('bSimpan').onclick = async () => {
     const kode = isi.querySelector('[name=kode_daftar]').value.trim();
     const bts = parseInt(isi.querySelector('[name=batas_lulus]').value, 10);

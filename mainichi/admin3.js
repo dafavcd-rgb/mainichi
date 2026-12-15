@@ -98,6 +98,7 @@ async function tabTugas() {
           <option value="tugas">Tugas Pemahaman (per Bab)</option>
           <option value="tryout">Try Out (terbuka setelah semua tugas selesai)</option>
         </select></label>
+        <label style="max-width:170px">Timer (menit, 0 = bebas)<input type="number" id="iWaktu" min="0" value="0"></label>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-weight:500">
         <input type="checkbox" id="iPaksaDeck" checked style="width:auto;margin:0">
@@ -107,6 +108,11 @@ async function tabTugas() {
       <div id="pratinjau"></div></div>
     <div class="panel"><h3>Set soal & Try Out yang sudah ada</h3><div id="daftarSet"><p class="muted">Memuat…</p></div></div>`);
   document.getElementById('bTpl').onclick = unduhTemplateSoal;
+  document.getElementById('iJenis').onchange = e => {
+    const w = document.getElementById('iWaktu');
+    if (e.target.value === 'tryout' && Number(w.value) === 0) w.value = '30';
+    if (e.target.value === 'tugas') w.value = '0';
+  };
   document.getElementById('iFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     const box = document.getElementById('pratinjau');
@@ -146,8 +152,10 @@ function tampilPratinjauSoal(box, h) {
       const cache = await petaDeck();
       for (const arr of grup) {
         const did = await cariAtauBuatDeck(arr[0].deck, cache);
+        const wkt = Math.max(0, parseInt(document.getElementById('iWaktu')?.value || '0', 10) || 0);
         let st = cek(await sb.from('tugas_set').select('id').eq('deck_id', did).eq('jenis', arr[0].jenis).eq('bab', arr[0].bab).eq('nomor_set', arr[0].set).maybeSingle());
-        if (!st) st = cek(await sb.from('tugas_set').insert({ deck_id: did, jenis: arr[0].jenis, bab: arr[0].bab, nomor_set: arr[0].set }).select().single());
+        if (!st) st = cek(await sb.from('tugas_set').insert({ deck_id: did, jenis: arr[0].jenis, bab: arr[0].bab, nomor_set: arr[0].set, waktu_menit: wkt }).select().single());
+        else await sb.from('tugas_set').update({ waktu_menit: wkt }).eq('id', st.id);
         cek(await sb.from('tugas_soal').delete().eq('set_id', st.id));
         cek(await sb.from('tugas_soal').insert(arr.map(({ deck, jenis, bab, set, ...s }) => ({ ...s, set_id: st.id }))));
       }
@@ -178,7 +186,7 @@ async function daftarSet() {
     </div>
     <div class="tabel-wrap"><table><thead><tr>
       <th style="width:36px"><input type="checkbox" id="cPilihSemuaSet" style="width:auto;margin:0"></th>
-      <th>Deck</th><th>Jenis</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th></th></tr></thead>
+      <th>Deck</th><th>Jenis</th><th>Bab</th><th>Set</th><th>Jumlah soal</th><th>Timer</th><th></th></tr></thead>
       <tbody id="tbSet"></tbody></table></div>`;
 
   const updateHapusBtn = () => {
@@ -198,9 +206,10 @@ async function daftarSet() {
       <td>${esc(nama[s.deck_id] || '?')}</td>
       <td>${s.jenis === 'tryout' ? '<span class="badge ok">Try Out</span>' : 'Tugas'}</td>
       <td>${s.jenis === 'tryout' ? '—' : s.bab}</td><td>${s.nomor_set}</td><td>${s.jumlah}</td>
+      <td>${s.waktu_menit > 0 ? `${s.waktu_menit} mnt` : '—'}</td>
       <td class="aksi"><a class="btn kecil" href="#/admin/set/${s.id}">Lihat & edit</a>
         <button class="btn kecil bahaya" data-hapus="${s.id}" data-label="${s.jenis === 'tryout' ? 'Try Out' : 'Bab ' + s.bab} Set ${s.nomor_set}">Hapus</button></td></tr>`).join('')
-      || '<tr><td colspan="7" class="muted">Tidak ada set yang cocok.</td></tr>';
+      || '<tr><td colspan="8" class="muted">Tidak ada set yang cocok.</td></tr>';
     updateHapusBtn();
   }
   renderSets();
@@ -260,13 +269,22 @@ async function kelolaSet(setId) {
   isi.innerHTML = `<p><a href="#/admin/tugas">← Daftar set</a></p>
     <div class="bar">
       <h3>${esc(st.decks?.nama || '')} · ${st.jenis === 'tryout' ? 'Try Out' : `Bab ${st.bab}`} · Set ${st.nomor_set} (${soal.length} soal)</h3>
-      ${soal.length ? `<div class="baris-aksi">
-        <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+      <div class="baris-aksi" style="align-items:center">
+        <label style="display:flex;align-items:center;gap:6px;margin:0">Timer (menit)
+          <input type="number" id="iSetWaktu" min="0" value="${st.waktu_menit || 0}" style="width:80px;padding:6px 8px"></label>
+        <button class="btn kecil" id="bSimpanWaktu">Simpan timer</button>
+        ${soal.length ? `<label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer">
           <input type="checkbox" id="cPilihSemuaSoal" style="width:auto;margin:0"> Pilih semua</label>
-        <button class="btn kecil bahaya" id="bHapusSoalBanyak" disabled>Hapus soal terpilih (0)</button>
-      </div>` : ''}
+        <button class="btn kecil bahaya" id="bHapusSoalBanyak" disabled>Hapus soal terpilih (0)</button>` : ''}
+      </div>
     </div>
     ${soal.map(formSoal).join('')}${formSoal({ nomor: noBaru })}`;
+  document.getElementById('bSimpanWaktu').onclick = async () => {
+    const w = Math.max(0, parseInt(document.getElementById('iSetWaktu').value || '0', 10) || 0);
+    const { error } = await sb.from('tugas_set').update({ waktu_menit: w }).eq('id', setId);
+    if (error) return toast(error.message, 'err');
+    S.peta = null; toast(w > 0 ? `Timer diatur ${w} menit` : 'Timer dimatikan', 'ok');
+  };
   const updateBtnSoal = () => {
     const b = document.getElementById('bHapusSoalBanyak'); if (!b) return;
     const n = isi.querySelectorAll('.cSoal:checked').length;

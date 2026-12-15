@@ -77,16 +77,34 @@ function hitungPercobaan(list, keyFn) {
 
 async function tabMurid() {
   const isi = layout('murid', '<p class="muted">Memuat…</p>');
-  const [rowsRes, decksRes, mdRes, thRaw, khRaw] = await Promise.all([
+  const [rowsRes, decksRes, mdRes, aktRes, thRaw, khRaw] = await Promise.all([
     sb.rpc('admin_murid'),
     sb.from('decks').select('id,nama,urutan').order('urutan').order('id'),
     sb.from('murid_deck').select('user_id,deck_id'),
+    semua(() => sb.from('aktivitas_harian').select('user_id,tanggal,detik')),
     semua(() => sb.from('tugas_hasil').select('user_id,set_id,benar,total,persen,lulus,created_at,tugas_set(deck_id,jenis,bab,nomor_set)').order('created_at', { ascending: false })),
     semua(() => sb.from('kuis_hasil').select('user_id,deck_id,jenis,bab,hari,benar,total,persen,created_at').order('created_at', { ascending: false }))
   ]);
   const rows = cek(rowsRes) || [];
   const decks = cek(decksRes) || [];
   const mdRows = cek(mdRes) || [];
+  const aktRows = aktRes || [];
+  const aktByUser = new Map();
+  for (const a of aktRows) {
+    if (!aktByUser.has(a.user_id)) aktByUser.set(a.user_id, new Map());
+    aktByUser.get(a.user_id).set(a.tanggal, Number(a.detik || 0));
+  }
+  const tglIni = hariIni();
+  const tujuhHariLalu = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+  const statsAkt = new Map();
+  for (const r of rows) {
+    const m = aktByUser.get(r.id) || new Map();
+    const totDetik = [...m.values()].reduce((a, b) => a + b, 0);
+    const hariIniDet = m.get(tglIni) || 0;
+    const tgls = [...m.keys()].filter(k => m.get(k) > 0).sort();
+    const lastTgl = tgls.length ? tgls[tgls.length - 1] : null;
+    statsAkt.set(r.id, { streak: window.hitungStreak(m), totDetik, hariIniDet, lastTgl });
+  }
   const deckMap = new Map(decks.map(d => [Number(d.id), d]));
   const aksesMap = new Map();
   for (const m of mdRows) {
@@ -140,8 +158,14 @@ async function tabMurid() {
           <option value="_kosong">Belum diatur</option>
           ${decks.map(d => `<option value="${d.id}">${esc(d.nama)}</option>`).join('')}
         </select>
+        <select id="fAktifMurid">
+          <option value="">Semua keaktifan</option>
+          <option value="hari_ini">Aktif hari ini</option>
+          <option value="belum_hari_ini">Belum aktif hari ini</option>
+          <option value="pasif_7h">Tidak aktif &gt; 7 hari</option>
+        </select>
       </div>
-      <div class="tabel-wrap"><table><thead><tr><th>Nama</th><th>Username</th><th>Bidang (SSW / JFT)</th><th>Login terakhir</th><th>Kartu</th>
+      <div class="tabel-wrap"><table><thead><tr><th>Nama</th><th>Username</th><th>Bidang (SSW / JFT)</th><th>Streak &amp; Waktu</th><th>Login terakhir</th><th>Kartu</th>
         <th>Hari lulus</th><th>Kuis (kali · rata²)</th><th>Set lulus</th><th>Tugas (kali · rata²)</th><th>Review</th><th>Aksi</th></tr></thead>
         <tbody id="tbMurid"></tbody></table></div>
     </div>
@@ -179,31 +203,43 @@ async function tabMurid() {
   function renderMurid() {
     const q = document.getElementById('fCariMurid').value.trim().toLowerCase();
     const fb = document.getElementById('fBidangMurid').value;
+    const fa = document.getElementById('fAktifMurid').value;
     const filtered = rows.filter(r => {
       if (q && !r.nama.toLowerCase().includes(q) && !r.username.toLowerCase().includes(q)) return false;
       if (fb) {
         const set = aksesMap.get(r.id) || new Set();
-        if (fb === '_kosong') return r.role === 'murid' && set.size === 0;
-        return r.role === 'admin' || set.has(Number(fb));
+        if (fb === '_kosong') { if (!(r.role === 'murid' && set.size === 0)) return false; }
+        else if (!(r.role === 'admin' || set.has(Number(fb)))) return false;
+      }
+      if (fa) {
+        const st = statsAkt.get(r.id);
+        if (fa === 'hari_ini' && !(st.hariIniDet > 0)) return false;
+        if (fa === 'belum_hari_ini' && (st.hariIniDet > 0 || r.role !== 'murid')) return false;
+        if (fa === 'pasif_7h' && ((st.lastTgl && st.lastTgl >= tujuhHariLalu) || r.role !== 'murid')) return false;
       }
       return true;
     });
     document.getElementById('tbMurid').innerHTML = filtered.map(r => {
       const ids = [...(aksesMap.get(r.id) || [])];
+      const st = statsAkt.get(r.id);
       const badgeBidang = r.role === 'admin'
         ? '<span class="badge ok">Semua (Admin)</span>'
         : ids.length
           ? ids.map(id => `<span class="badge">${esc(deckMap.get(id)?.nama || '?')}</span>`).join(' ')
           : '<span class="badge warn">Belum diatur</span>';
+      const aktInfo = r.role === 'admin' ? '<span class="muted">—</span>'
+        : `🔥 ${st.streak}h · ⏱️ ${window.formatDurasi(st.totDetik)}<br>${st.hariIniDet > 0
+            ? `<span class="badge ok">✓ Hari ini (${Math.max(1, Math.round(st.hariIniDet / 60))}m)</span>`
+            : `<span class="badge warn">Belum hari ini</span>`}`;
       return `<tr><td><a href="#/admin/murid/${r.id}">${esc(r.nama)}</a>${r.role === 'admin' ? ' <span class="badge">admin</span>' : ''}</td>
-        <td>${esc(r.username)}</td><td class="bidang-sel">${badgeBidang}</td><td>${tgl(r.terakhir_login)}</td>
+        <td>${esc(r.username)}</td><td class="bidang-sel">${badgeBidang}</td><td>${aktInfo}</td><td>${tgl(r.terakhir_login)}</td>
         <td>${r.kartu_dipelajari}</td><td>${r.hari_lulus}</td><td>${r.kuis_jumlah} · ${pct(r.kuis_rata)}</td>
         <td>${r.tugas_lulus}</td><td>${r.tugas_jumlah} · ${pct(r.tugas_rata)}</td><td>${r.review_hari_ini}</td>
         <td class="aksi">
           ${r.role === 'murid' ? `<button class="btn kecil primary" data-bidang="${r.id}">Atur bidang</button>` : ''}
           <button class="btn kecil" data-reset="${r.id}" data-u="${esc(r.username)}">Reset password</button>
           ${r.id !== S.user.id ? `<button class="btn kecil bahaya" data-hapus="${r.id}" data-u="${esc(r.username)}">Hapus</button>` : ''}</td></tr>`;
-    }).join('') || '<tr><td colspan="11" class="muted">Tidak ada murid yang cocok.</td></tr>';
+    }).join('') || '<tr><td colspan="12" class="muted">Tidak ada murid yang cocok.</td></tr>';
   }
 
   function isiOpsiBabSub() {
@@ -300,6 +336,7 @@ async function tabMurid() {
 
   document.getElementById('fCariMurid').oninput = renderMurid;
   document.getElementById('fBidangMurid').onchange = renderMurid;
+  document.getElementById('fAktifMurid').onchange = renderMurid;
   document.getElementById('fMurid').onchange = renderSkor;
   document.getElementById('fDeck').onchange = () => { isiOpsiBabSub(); renderSkor(); };
   document.getElementById('fJenis').onchange = () => { isiOpsiBabSub(); renderSkor(); };
@@ -428,14 +465,16 @@ async function ekspor(rows, semuaSkor, aksesMap, deckMap) {
 
 async function detailMurid(id) {
   const isi = layout('murid', '<p class="muted">Memuat…</p>');
-  const [p, md, dks, th, kh, sl] = await Promise.all([
+  const [p, md, dks, aktRes, th, kh, sl] = await Promise.all([
     sb.from('profiles').select('*').eq('id', id).single(),
     sb.from('murid_deck').select('deck_id').eq('user_id', id),
     sb.from('decks').select('id,nama').order('urutan'),
+    sb.from('aktivitas_harian').select('tanggal,detik').eq('user_id', id),
     sb.from('tugas_hasil').select('set_id,benar,total,persen,lulus,created_at,tugas_set(deck_id,jenis,bab,nomor_set)').eq('user_id', id).order('created_at', { ascending: false }).limit(500),
     sb.from('kuis_hasil').select('*').eq('user_id', id).order('created_at', { ascending: false }).limit(500),
     sb.rpc('admin_kartu_sulit', { p_user: id, p_limit: 30 })]);
   const prof = cek(p), decks = cek(dks) || [], deckMap = new Map(decks.map(d => [Number(d.id), d.nama]));
+  const aktRows = cek(aktRes) || [];
   const akses = (cek(md) || []).map(x => deckMap.get(Number(x.deck_id))).filter(Boolean);
   const tugas = hitungPercobaan(cek(th) || [], t => String(t.set_id));
   const kuis = hitungPercobaan(cek(kh) || [], k => `${k.jenis}|${k.deck_id ?? ''}|${k.bab ?? ''}|${k.hari ?? ''}`);
@@ -445,6 +484,7 @@ async function detailMurid(id) {
     <h3>${esc(prof.nama)} <span class="muted">(${esc(prof.username)})</span></h3>
     <p>Bidang: ${prof.role === 'admin' ? '<span class="badge ok">Semua (Admin)</span>'
       : akses.length ? akses.map(n => `<span class="badge">${esc(n)}</span>`).join(' ') : '<span class="badge warn">Belum diatur</span>'}</p>
+    <div class="panel"><h3>📅 Jadwal belajar murid</h3><div id="jadwalMurid"></div></div>
     <div class="panel"><h3>Riwayat tugas pemahaman</h3>
       <div class="filter-bar">
         <select id="dBab"><option value="">Semua bab</option>${babsT.map(b => `<option value="${b}">Bab ${b}</option>`).join('')}</select>
@@ -469,6 +509,7 @@ async function detailMurid(id) {
       || '<tr><td colspan="8">Belum ada</td></tr>';
   }
   renderDetailTugas();
+  window.kalenderBelajar(document.getElementById('jadwalMurid'), aktRows);
   document.getElementById('dBab').onchange = renderDetailTugas;
   document.getElementById('dStatus').onchange = renderDetailTugas;
 }
