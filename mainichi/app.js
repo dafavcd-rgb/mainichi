@@ -223,8 +223,11 @@ async function muatPeta(paksa) {
           skor: hs.length ? Math.max(...hs.map(x => x.persen)) : null });
       }
     }
-    let terbuka = true;
-    for (const u of units) { u.terbuka = terbuka || isAdmin(); if (!u.lulus) terbuka = false; }
+    let terbukaHari = true, terbukaTugas = true;
+    for (const u of units) {
+      if (u.jenis === 'hari') { u.terbuka = terbukaHari || isAdmin(); if (!u.lulus) terbukaHari = false; }
+      else { u.terbuka = terbukaTugas || isAdmin(); if (!u.lulus) terbukaTugas = false; }
+    }
     const tugasUnits = units.filter(u => u.jenis === 'tugas');
     const tryoutTerbuka = units.length > 0 && (tugasUnits.length > 0 ? tugasUnits.every(u => u.lulus) : units.every(u => u.lulus));
     d.tryoutTerbuka = tryoutTerbuka || isAdmin();
@@ -320,19 +323,35 @@ window.kalenderBelajar = kalenderBelajar;
 window.hitungStreak = hitungStreak;
 window.formatDurasi = formatDurasi;
 
+function isBelajarRoute() {
+  return /^#\/(kartu|kuis|review|sulit|tugas)(\/|$)/.test(location.hash || '');
+}
 function mulaiPelacakBelajar() {
   if (window._pelacakAktif) return;
   window._pelacakAktif = true;
   let last = Date.now();
-  const kirim = () => {
-    if (!S.user) { last = Date.now(); return; }
+  let sedangBelajar = isBelajarRoute();
+  const kirim = async () => {
+    if (!S.user || !sedangBelajar) { last = Date.now(); return; }
     const det = Math.floor((Date.now() - last) / 1000);
     last = Date.now();
-    if (det >= 5) sb.rpc('catat_belajar', { p_detik: Math.min(det, 180) }).catch(() => {});
+    if (det >= 3) {
+      try { await sb.rpc('catat_belajar', { p_detik: Math.min(det, 180) }); } catch {}
+    }
   };
-  setInterval(() => { if (!document.hidden && S.user) kirim(); else last = Date.now(); }, 60000);
+  setInterval(() => {
+    sedangBelajar = isBelajarRoute();
+    if (!document.hidden && S.user && sedangBelajar) kirim();
+    else last = Date.now();
+  }, 15000);
+  window.addEventListener('hashchange', () => {
+    if (sedangBelajar) kirim();
+    sedangBelajar = isBelajarRoute();
+    last = Date.now();
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) kirim(); else last = Date.now();
+    if (document.hidden) kirim();
+    else { sedangBelajar = isBelajarRoute(); last = Date.now(); }
   });
 }
 
