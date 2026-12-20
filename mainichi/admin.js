@@ -145,7 +145,11 @@ async function tabMurid() {
 
   const jml = rows.filter(r => r.role === 'murid').length;
   isi.innerHTML = `
-    <div class="panel">
+    <div class="subtabs">
+      <button type="button" class="subtab aktif" data-subtab="murid">Daftar Murid (${jml})</button>
+      <button type="button" class="subtab" data-subtab="skor">Riwayat Skor Percobaan</button>
+    </div>
+    <div class="panel" id="panelMurid">
       <div class="bar">
         <div><h3 style="margin:0">Daftar Murid & Bidang SSW</h3>
           <p class="muted" style="margin:4px 0 0">${jml} murid · ${rows.length - jml} admin. Klik nama untuk melihat detail murid.</p></div>
@@ -170,7 +174,7 @@ async function tabMurid() {
         <tbody id="tbMurid"></tbody></table></div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="panelSkor" hidden>
       <div class="bar">
         <div><h3 style="margin:0">Filter Nilai Tugas & Kuis (Tiap Percobaan)</h3>
           <p class="muted" style="margin:4px 0 0">Lihat riwayat setiap percobaan per murid, bidang, bab, atau set tugas.</p></div>
@@ -333,6 +337,15 @@ async function tabMurid() {
   renderMurid();
   isiOpsiBabSub();
   renderSkor();
+
+  isi.querySelectorAll('[data-subtab]').forEach(btn => {
+    btn.onclick = () => {
+      const target = btn.dataset.subtab;
+      isi.querySelectorAll('[data-subtab]').forEach(b => b.classList.toggle('aktif', b === btn));
+      document.getElementById('panelMurid').hidden = target !== 'murid';
+      document.getElementById('panelSkor').hidden = target !== 'skor';
+    };
+  });
 
   document.getElementById('fCariMurid').oninput = renderMurid;
   document.getElementById('fBidangMurid').onchange = renderMurid;

@@ -384,24 +384,36 @@ async function viewBeranda() {
     sb.from('aktivitas_harian').select('tanggal,detik').eq('user_id', S.user.id)
   ]);
   const aktRows = aktRes.data || [];
-  let h = `<h2>Halo, ${esc(S.profil.nama)}</h2>`;
-  h += peta.review > 0
-    ? `<a class="review-box" href="#/review"><div><b>Review hari ini</b><br><span class="muted">kartu yang perlu diulang</span></div>
-        <div class="center"><div class="angka">${peta.review}</div><span class="muted">kartu</span></div></a>`
-    : `<div class="review-box kosong"><div><b>Review hari ini</b><br><span class="muted">Tidak ada kartu yang perlu diulang. Bagus!</span></div>
-        <div class="angka" style="color:var(--ok)">0</div></div>`;
-  h += `<details class="bab" open><summary><span>📅 Jadwal belajar</span></summary><div id="jadwalBelajar" style="padding:12px"></div></details>`;
+  const aktMap = new Map(aktRows.map(r => [r.tanggal, Number(r.detik || 0)]));
+  const streak = hitungStreak(aktMap);
+  const jurusanBadges = isAdmin()
+    ? '<span class="badge ok">Admin</span>'
+    : peta.decks.map(d => `<span class="badge jurusan-badge">${esc(d.nama)}</span>`).join(' ');
+  let h = `<div class="beranda-head"><h2>Halo, ${esc(S.profil.nama)}</h2>${jurusanBadges ? `<div class="jurusan-list">${jurusanBadges}</div>` : ''}</div>`;
+  const reviewCard = peta.review > 0
+    ? `<a class="ringkas-card aktif" href="#/review"><span class="ringkas-label">Review hari ini</span>
+        <div class="ringkas-angka">${peta.review}</div><small class="muted">kartu siap diulang</small></a>`
+    : `<div class="ringkas-card"><span class="ringkas-label">Review hari ini</span>
+        <div class="ringkas-angka ok">0</div><small class="muted">Sudah selesai semua!</small></div>`;
+  const sulitCard = peta.decks.length
+    ? `<a class="ringkas-card" href="#/sulit"><span class="ringkas-label">Kartu sulit</span>
+        <small class="muted">Latih kata yang sering salah</small>
+        <span class="badge warn" style="margin-top:auto;align-self:flex-start">Latihan →</span></a>`
+    : '';
+  h += `<div class="ringkas-grid${sulitCard ? '' : ' satu'}">${reviewCard}${sulitCard}</div>`;
+  h += `<details class="bab jadwal-lipat"><summary><span class="summary-kiri">Jadwal belajar</span>
+    <span class="summary-kanan"><span class="badge${streak > 0 ? ' warn' : ''}">🔥 ${streak} hari konsisten</span><span class="chev">›</span></span></summary>
+    <div id="jadwalBelajar" style="padding:12px"></div></details>`;
   if (!peta.decks.length) {
     h += isAdmin()
       ? `<div class="card"><p>Belum ada materi. Tunggu guru mengunggah deck.</p></div>`
       : `<div class="card"><p><b>Akun Anda belum memiliki akses bidang SSW / JFT.</b></p>
           <p class="muted">Minta guru untuk mengatur bidang belajar Anda.</p></div>`;
   } else {
-    h += `<a class="review-box kosong" href="#/sulit"><div><b>🎯 Latihan kartu yang sering salah</b><br>
-      <span class="muted">Ulangi kotoba yang paling sering keliru</span></div><span class="badge warn">Latihan →</span></a>
-      <div class="card cari-box"><label style="margin:0">🔍 Cari kotoba (kamus saku)
-        <input id="iCariKata" type="search" placeholder="Ketik kanji, hiragana, atau arti Indonesia…"></label>
-        <div id="hasilCari"></div></div>`;
+    h += `<div class="card cari-box"><div class="cari-input-wrap">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="iCariKata" type="search" placeholder="Cari kotoba (kanji, kana, arti)…">
+    </div><div id="hasilCari"></div></div>`;
   }
 
   for (const d of peta.decks) {
@@ -705,12 +717,12 @@ async function viewTugas(setId) {
   $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>${esc(judulTugas)}</h2></div>
     <p class="muted">${soal.length} soal · lulus minimal ${batas()}% · jawaban tersimpan otomatis</p>
     ${waktuDetik > 0 ? `<div class="timer-bar" id="timerBar"><span>⏱️ Sisa waktu</span><b id="timerTeks">--:--</b></div>` : ''}
-    ${isTO ? `<details class="card nav-soal" open><summary style="font-weight:700;cursor:pointer">Navigasi Nomor Soal</summary>
+    ${isTO ? `<details class="card nav-soal" id="navSoal" open><summary style="font-weight:700;cursor:pointer">Navigasi Nomor Soal</summary>
       <div class="nav-grid" id="navGrid">${urut.map((s, n) => `<button type="button" class="nav-no" data-sid="${s.id}">${n + 1}</button>`).join('')}</div></details>` : ''}
     ${adaBS ? `<div class="petunjuk jp">■ ${rubyTeks('正（ただ）しい場合（ばあい）はA、間違（まちが）っている場合（ばあい）はBを選（えら）びなさい。')}
       <br><span class="muted">Pilih A jika pernyataan benar, B jika salah.</span></div>` : ''}
     <div id="daftar">${urut.map((s, n) => soalHtml(s, n, jawab[s.id], null, isTO ? !!ragu[s.id] : undefined)).join('')}</div>
-    <div class="footer-kirim"><span id="jml"></span><button class="btn primary big" id="bKirim">Kirim</button></div>`;
+    <div class="footer-kirim">${isTO ? '<button type="button" class="btn" id="bKeNav">☰ Nomor</button>' : ''}<span id="jml"></span><button class="btn primary big" id="bKirim">Kirim</button></div>`;
 
   const hitung = () => {
     const n = soal.filter(s => jawab[s.id]).length;
@@ -728,6 +740,11 @@ async function viewTugas(setId) {
     document.getElementById('navGrid').onclick = e => {
       const b = e.target.closest('.nav-no'); if (!b) return;
       document.getElementById('s' + b.dataset.sid)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    const bKeNav = document.getElementById('bKeNav');
+    if (bKeNav) bKeNav.onclick = () => {
+      const ns = document.getElementById('navSoal');
+      if (ns) { ns.open = true; ns.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     };
   }
   document.getElementById('daftar').onclick = e => {

@@ -24,7 +24,7 @@ h2{font-size:20px;margin:6px 0 10px} h3{font-size:17px;margin:14px 0 8px}
 .btn.kecil{min-height:36px;padding:6px 10px;font-size:14px}
 .btn.bahaya{color:var(--salah);border-color:#f5c2c2}
 .link{background:none;border:0;color:var(--utama);font:inherit;font-weight:600;cursor:pointer;padding:0}
-.card,.panel{background:#fff;border:1px solid var(--garis);border-radius:var(--rad);padding:18px;margin-bottom:16px}
+.card,.panel{background:#fff;border:1px solid var(--garis);border-radius:var(--rad);padding:18px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.03)}
 input,select,textarea{width:100%;font:inherit;padding:12px;border:1px solid var(--garis);border-radius:10px;background:#fff}
 textarea{font-family:'Noto Sans JP','Noto Sans',sans-serif}
 label{display:block;margin-bottom:12px;font-weight:600;font-size:15px}
@@ -152,6 +152,31 @@ td input{padding:6px 8px;min-width:100px}
 .cek-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--garis);border-radius:10px;cursor:pointer;margin:0;font-weight:500}
 .cek-item input{width:auto;margin:0}
 details.tryout-box{border-color:#fdba74}
+/* tampilan beranda ringkas & sub-tab admin */
+.beranda-head{margin-bottom:14px}
+.beranda-head h2{margin:4px 0 6px;font-size:22px}
+.jurusan-list{display:flex;flex-wrap:wrap;gap:6px}
+.jurusan-badge{background:#eef2f6;color:#334155;font-weight:600}
+.ringkas-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.ringkas-grid.satu{grid-template-columns:1fr}
+.ringkas-card{display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid var(--garis);border-radius:var(--rad);padding:14px 16px;text-decoration:none;color:inherit;min-height:112px;box-shadow:0 2px 8px rgba(0,0,0,.03)}
+.ringkas-card.aktif{background:#fff7ed;border:1.5px solid #fdba74}
+.ringkas-label{font-weight:700;font-size:15px}
+.ringkas-angka{font-size:34px;font-weight:800;color:var(--utama);line-height:1.1;margin:2px 0}
+.ringkas-angka.ok{color:var(--ok)}
+details.jadwal-lipat{margin-top:0;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.03)}
+details.jadwal-lipat summary{align-items:center}
+.summary-kanan{display:inline-flex;align-items:center;gap:8px}
+.chev{font-size:20px;line-height:1;color:var(--muted);transition:transform .2s;display:inline-block}
+details.jadwal-lipat[open] .chev{transform:rotate(90deg)}
+.cari-box{padding:10px 14px;margin-bottom:16px}
+.cari-input-wrap{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.cari-input-wrap input{border:0;padding:6px 0;background:transparent;outline:none;font-size:16px}
+.cari-input-wrap svg{flex:0 0 auto}
+.subtabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.subtab{padding:9px 16px;border-radius:10px;border:1px solid var(--garis);background:#fff;color:var(--teks);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.subtab.aktif{background:var(--teks);border-color:var(--teks);color:#fff}
+.panel[hidden]{display:none}
 /* dark mode */
 body.dark{--bg:#121417;--teks:#e6edf3;--muted:#9aa4b2;--utama:#fb923c;--utama2:#f97316;--ok:#4ade80;--okbg:#143523;--salah:#f87171;--salahbg:#3b1616;--garis:#2b313a}
 body.dark #topbar,body.dark .card,body.dark .panel,body.dark details.bab,body.dark .btn,body.dark .muka,body.dark .soal-kartu,body.dark .soal,body.dark table,body.dark .tabs a,body.dark .footer-kirim,body.dark .modal-card,body.dark input,body.dark select,body.dark textarea{background:#1b1f26;color:var(--teks)}
@@ -181,6 +206,11 @@ body.dark .kal-sel.lv1{background:#172554;border-color:#1e3a8a;color:#bfdbfe}
 body.dark .kal-sel.lv2{background:#1e3a8a;border-color:#1d4ed8;color:#dbeafe}
 body.dark .kal-sel.lv3{background:#2563eb;border-color:#3b82f6;color:#fff}
 body.dark .kal-sel.lv4{background:#3b82f6;border-color:#60a5fa;color:#fff}
+body.dark .ringkas-card,body.dark .subtab{background:#1b1f26;border-color:var(--garis);color:var(--teks)}
+body.dark .ringkas-card.aktif{background:#2b1f14;border-color:#9a4a16}
+body.dark .jurusan-badge{background:#252a33;color:#cbd5e1}
+body.dark .cari-input-wrap input{background:transparent;color:var(--teks)}
+body.dark .subtab.aktif{background:var(--utama);border-color:var(--utama);color:#121417}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:#1f2328;color:#fff;padding:12px 18px;border-radius:12px;opacity:0;pointer-events:none;transition:.25s;z-index:50;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 #toast.err{background:var(--salah)} #toast.ok{background:var(--ok)}
