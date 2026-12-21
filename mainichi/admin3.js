@@ -113,6 +113,12 @@ async function tabTugas() {
     if (e.target.value === 'tryout' && Number(w.value) === 0) w.value = '30';
     if (e.target.value === 'tugas') w.value = '0';
   };
+  document.getElementById('iDeck').onchange = e => {
+    if (/kaigo/i.test(e.target.value)) {
+      document.getElementById('iJenis').value = 'tryout';
+      document.getElementById('iWaktu').value = '30';
+    }
+  };
   document.getElementById('iFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     const box = document.getElementById('pratinjau');

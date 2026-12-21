@@ -207,7 +207,8 @@ async function muatPeta(paksa) {
     const units = [];
     const stD = st.filter(x => Number(x.deck_id) === d.id);
     const tgD = tg.filter(x => Number(x.deck_id) === d.id);
-    const tgReg = tgD.filter(x => (x.jenis || 'tugas') === 'tugas');
+    const isKaigo = /kaigo/i.test(d.nama);
+    const tgReg = isKaigo ? [] : tgD.filter(x => (x.jenis || 'tugas') === 'tugas');
     const tgTry = tgD.filter(x => x.jenis === 'tryout');
     const babs = [...new Set([...stD.map(x => x.bab), ...tgReg.map(x => x.bab)])].sort((a, b) => a - b);
     for (const bab of babs) {
@@ -229,12 +230,12 @@ async function muatPeta(paksa) {
       else { u.terbuka = terbukaTugas || isAdmin(); if (!u.lulus) terbukaTugas = false; }
     }
     const tugasUnits = units.filter(u => u.jenis === 'tugas');
-    const tryoutTerbuka = units.length > 0 && (tugasUnits.length > 0 ? tugasUnits.every(u => u.lulus) : units.every(u => u.lulus));
+    const tryoutTerbuka = isKaigo ? true : (units.length > 0 && (tugasUnits.length > 0 ? tugasUnits.every(u => u.lulus) : units.every(u => u.lulus)));
     d.tryoutTerbuka = tryoutTerbuka || isAdmin();
     for (const t of tgTry.sort((a, b) => a.nomor_set - b.nomor_set)) {
       const hs = th.filter(x => Number(x.set_id) === Number(t.id));
       units.push({ jenis: 'tryout', deckId: d.id, bab: t.bab, setId: Number(t.id), nomorSet: t.nomor_set,
-        jumlah: Number(t.jumlah), waktuMenit: Number(t.waktu_menit || 0), lulus: hs.some(x => x.lulus),
+        jumlah: Number(t.jumlah), waktuMenit: isKaigo ? 30 : Number(t.waktu_menit || 0), lulus: hs.some(x => x.lulus),
         skor: hs.length ? Math.max(...hs.map(x => x.persen)) : null,
         terbuka: d.tryoutTerbuka });
     }
