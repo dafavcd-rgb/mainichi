@@ -90,8 +90,16 @@ async function daftarDeck() {
       <div class="baris-aksi"><button class="btn kecil primary" data-aksi="simpan">Simpan jurusan</button>
         <button class="btn kecil bahaya" data-aksi="hapus">Hapus jurusan</button></div>
       <div class="upload-jurusan">
-        <label style="margin:0">Unggah Excel Kotoba ke <b>${esc(dk.nama)}</b>
+        <label style="margin:0 0 8px">Unggah Excel Kotoba ke <b>${esc(dk.nama)}</b>
           <input type="file" class="iFileDeck" accept=".xlsx,.xls,.csv"></label>
+        <div class="form-baris" style="align-items:center;margin-top:6px">
+          <select class="iModeBagi" style="max-width:210px">
+            <option value="perHari">Maks. kata per hari</option>
+            <option value="jmlHari">Atur jumlah hari</option>
+          </select>
+          <input type="number" class="iNilaiBagi" min="1" value="100" style="max-width:100px" title="Jumlah kata per hari atau total hari">
+          <small class="muted" style="flex:1">Atur pembagian hari sebelum memilih file</small>
+        </div>
         <div class="pratinjau-deck"></div>
       </div>
       <p class="muted">${total} kartu · ${babs.length} bab</p>
@@ -104,14 +112,18 @@ async function daftarDeck() {
       }).join('')}</table></div>` : '<p class="muted">Belum ada kotoba di jurusan ini.</p>'}</div>`;
   }).join('');
   box.onchange = async e => {
-    const inp = e.target.closest('.iFileDeck'); if (!inp) return;
-    const f = inp.files[0]; if (!f) return;
-    const blok = inp.closest('.deck-blok'), namaDeck = blok.dataset.nama;
+    const blok = e.target.closest('.deck-blok'); if (!blok) return;
+    if (!e.target.closest('.iFileDeck') && !e.target.closest('.iModeBagi') && !e.target.closest('.iNilaiBagi')) return;
+    const inp = blok.querySelector('.iFileDeck');
+    const f = inp?.files?.[0]; if (!f) return;
+    const namaDeck = blok.dataset.nama;
+    const mode = blok.querySelector('.iModeBagi').value;
+    const nilai = Math.max(1, parseInt(blok.querySelector('.iNilaiBagi').value || '100', 10) || 100);
     const pv = blok.querySelector('.pratinjau-deck');
     pv.innerHTML = '<p class="muted">Membaca file…</p>';
     try {
       const rows = (await bacaExcel(f, ALIAS_KARTU)).map(r => ({ ...r, deck: namaDeck }));
-      const h = cekKartu(rows, namaDeck);
+      const h = cekKartu(rows, namaDeck, { mode, nilai });
       tampilPratinjauKartu(pv, h, () => daftarDeck());
     } catch (err) { pv.innerHTML = `<div class="err">Gagal membaca file: ${esc(err.message)}</div>`; }
   };
@@ -151,7 +163,13 @@ async function kelolaKartu(did, bab) {
       <button class="btn kecil bahaya" data-aksi="hapus">Hapus</button></td></tr>`;
   isi.innerHTML = `<p><a href="#/admin/deck">← Daftar deck</a></p>
     <h3>${esc(deck.nama)} · Bab ${bab} (${cards.length} kartu)</h3>
-    <div class="baris-aksi"><button class="btn" id="bBagi">Bagi ulang hari otomatis</button>
+    <div class="baris-aksi" style="align-items:center">
+      <select id="iBagiMode" style="width:auto;padding:8px 10px">
+        <option value="jmlHari">Bagi menjadi (hari)</option>
+        <option value="perHari">Maks. kata per hari</option>
+      </select>
+      <input type="number" id="iBagiNilai" min="1" value="${maxHari}" style="width:80px;padding:8px 10px">
+      <button class="btn" id="bBagi">Bagi ulang hari</button>
       <button class="btn bahaya" id="bHapusBab">Hapus seluruh Bab ${bab}</button></div>
     <div class="tabel-wrap"><table><thead><tr><th>#</th><th>Hari</th><th>Kanji</th><th>Hiragana</th><th>Arti</th>
       <th>Tampilan</th><th></th></tr></thead><tbody>
@@ -184,8 +202,11 @@ async function kelolaKartu(did, bab) {
   };
 
   document.getElementById('bBagi').onclick = async () => {
-    if (!confirm(`Bagi ulang ${cards.length} kartu menjadi beberapa hari secara otomatis (maks. 100 kartu per hari)?`)) return;
-    const f = bagiHari(cards.length);
+    const mode = document.getElementById('iBagiMode').value;
+    const nilai = Math.max(1, parseInt(document.getElementById('iBagiNilai').value || '1', 10) || 1);
+    const label = mode === 'jmlHari' ? `${nilai} hari` : `maks. ${nilai} kartu per hari`;
+    if (!confirm(`Bagi ulang ${cards.length} kartu menjadi ${label}?`)) return;
+    const f = bagiHari(cards.length, { mode, nilai });
     const ubah = cards.map((x, i) => ({ id: x.id, hari: f(i), lama: x.hari })).filter(x => x.hari !== x.lama);
     try {
       for (let i = 0; i < ubah.length; i += 20)

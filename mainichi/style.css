@@ -176,7 +176,9 @@ details.jadwal-lipat[open] .chev{transform:rotate(90deg)}
 .subtabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
 .subtab{padding:9px 16px;border-radius:10px;border:1px solid var(--garis);background:#fff;color:var(--teks);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
 .subtab.aktif{background:var(--teks);border-color:var(--teks);color:#fff}
-.panel[hidden]{display:none}
+.panel[hidden],.deck[hidden]{display:none}
+.deck-tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;-webkit-overflow-scrolling:touch}
+.deck-tabs .subtab{white-space:nowrap;flex:0 0 auto;padding:8px 14px;font-size:14px}
 /* dark mode */
 body.dark{--bg:#121417;--teks:#e6edf3;--muted:#9aa4b2;--utama:#fb923c;--utama2:#f97316;--ok:#4ade80;--okbg:#143523;--salah:#f87171;--salahbg:#3b1616;--garis:#2b313a}
 body.dark #topbar,body.dark .card,body.dark .panel,body.dark details.bab,body.dark .btn,body.dark .muka,body.dark .soal-kartu,body.dark .soal,body.dark table,body.dark .tabs a,body.dark .footer-kirim,body.dark .modal-card,body.dark input,body.dark select,body.dark textarea{background:#1b1f26;color:var(--teks)}

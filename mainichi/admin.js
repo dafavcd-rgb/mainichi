@@ -25,9 +25,14 @@ async function semua(buat) {
   }
   return out;
 }
-function bagiHari(n) {
-  const bagian = Math.max(1, Math.ceil(n / 100)), per = Math.ceil(n / bagian);
-  return i => Math.floor(i / per) + 1;
+function bagiHari(n, opsi) {
+  const mode = opsi?.mode || 'perHari';
+  const nilai = Math.max(1, parseInt(opsi?.nilai, 10) || 100);
+  const bagian = mode === 'jmlHari'
+    ? Math.max(1, Math.min(n, nilai))
+    : Math.max(1, Math.ceil(n / nilai));
+  const per = Math.ceil(n / bagian);
+  return i => Math.min(bagian, Math.floor(i / per) + 1);
 }
 async function bacaExcel(file, alias) {
   const wb = XLSX.read(await file.arrayBuffer());
@@ -567,7 +572,7 @@ function unduhTemplateKartu() {
   XLSX.writeFile(wb, 'template_kotoba_mainichi.xlsx');
 }
 
-function cekKartu(rows, deckDefault) {
+function cekKartu(rows, deckDefault, bagiOpsi) {
   const err = [], warn = [], ok = [], lihat = new Set();
   for (const r of rows) {
     if (/^(kata|kanji|kotoba)$/i.test(r.kanji || '')) continue;
@@ -587,7 +592,7 @@ function cekKartu(rows, deckDefault) {
   }
   const grup = {};
   ok.forEach(c => { (grup[c.deck + '\u0001' + c.bab] ||= []).push(c); });
-  for (const arr of Object.values(grup)) { const f = bagiHari(arr.length); arr.forEach((c, i) => { c.hari = f(i); c.urutan = i + 1; }); }
+  for (const arr of Object.values(grup)) { const f = bagiHari(arr.length, bagiOpsi); arr.forEach((c, i) => { c.hari = f(i); c.urutan = i + 1; }); }
   return { ok, err, warn, grup };
 }
 

@@ -417,9 +417,19 @@ async function viewBeranda() {
     </div><div id="hasilCari"></div></div>`;
   }
 
+  let deckAktifId = peta.decks[0]?.id ?? null;
+  if (peta.decks.length > 1) {
+    const saved = Number(localStorage.getItem('mn_deck_aktif') || 0);
+    if (peta.decks.some(d => d.id === saved)) deckAktifId = saved;
+    else deckAktifId = (peta.decks.find(d => d.units.length > 0) || peta.decks[0]).id;
+    h += `<div class="deck-tabs" id="deckTabs">${peta.decks.map(d =>
+      `<button type="button" class="subtab${d.id === deckAktifId ? ' aktif' : ''}" data-deck-tab="${d.id}">${esc(d.nama)}</button>`
+    ).join('')}</div>`;
+  }
+
   for (const d of peta.decks) {
     const tot = d.units.length, sel = d.units.filter(u => u.lulus).length;
-    h += `<section class="deck"><h3>${esc(d.nama)}</h3>`;
+    h += `<section class="deck" data-deck-id="${d.id}"${peta.decks.length > 1 && d.id !== deckAktifId ? ' hidden' : ''}><h3>${esc(d.nama)}</h3>`;
     if (!tot) {
       h += `<p class="muted">Belum ada materi di bidang ini.</p></section>`;
       continue;
@@ -452,6 +462,18 @@ async function viewBeranda() {
     h += '</section>';
   }
   $app.innerHTML = h;
+  const dt = document.getElementById('deckTabs');
+  if (dt) {
+    dt.onclick = e => {
+      const b = e.target.closest('[data-deck-tab]'); if (!b) return;
+      const id = Number(b.dataset.deckTab);
+      localStorage.setItem('mn_deck_aktif', String(id));
+      dt.querySelectorAll('[data-deck-tab]').forEach(x => x.classList.toggle('aktif', x === b));
+      $app.querySelectorAll('section.deck[data-deck-id]').forEach(sec => {
+        sec.hidden = Number(sec.dataset.deckId) !== id;
+      });
+    };
+  }
   const jb = document.getElementById('jadwalBelajar');
   if (jb) kalenderBelajar(jb, aktRows);
   const iCari = document.getElementById('iCariKata');
