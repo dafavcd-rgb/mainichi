@@ -508,6 +508,7 @@ async function viewKartu(deck, bab, hari) {
     .eq('deck_id', deck).eq('bab', bab).eq('hari', hari).order('urutan').order('id'));
   if (!kartu.length) { $app.innerHTML = '<div class="card">Belum ada kartu.</div>'; return; }
   let urut = [...kartu], i = 0, balik = false;
+  let mode = localStorage.getItem('mn_fc_mode') === 'id' ? 'id' : 'jp';
 
   const maju = () => { if (i < urut.length - 1) { i++; balik = false; tampil(); } };
   const mundur = () => { if (i > 0) { i--; balik = false; tampil(); } };
@@ -515,14 +516,20 @@ async function viewKartu(deck, bab, hari) {
 
   function tampil() {
     const k = urut[i];
+    const depan = mode === 'jp'
+      ? `<div class="jp-besar jp">${rubyKata(k.kanji, k.hiragana)}</div><p class="muted">Ketuk untuk melihat arti</p>`
+      : `<div class="arti" style="font-size:clamp(26px,7vw,38px)">${esc(k.arti)}</div><p class="muted">Ketuk untuk melihat bahasa Jepang</p>`;
+    const belakang = mode === 'jp'
+      ? `<div class="arti">${esc(k.arti)}</div><div class="baca">${esc(k.kanji)}・${esc(k.hiragana)}</div>`
+      : `<div class="jp-besar jp">${rubyKata(k.kanji, k.hiragana)}</div><div class="baca">${esc(k.kanji)}・${esc(k.hiragana)}</div>`;
     $app.innerHTML = `<div class="kepala"><a class="kembali" href="#/">← Beranda</a><h2>Bab ${bab} · Hari ${hari}</h2></div>
-      <div class="toolbar"><span>Kartu ${i + 1} / ${urut.length}</span><button class="btn kecil" id="bAcak">Acak</button></div>
+      <div class="toolbar"><span>Kartu ${i + 1} / ${urut.length}</span>
+        <button class="btn kecil" id="bMode" title="Balik arah kartu">${mode === 'jp' ? 'JP → ID' : 'ID → JP'}</button>
+        <button class="btn kecil" id="bAcak">Acak</button></div>
       <div class="progress"><div style="width:${(i + 1) / urut.length * 100}%"></div></div>
       <div class="flash ${balik ? 'balik' : ''}" id="fc"><div class="dalam">
-        <div class="muka"><div class="jp-besar jp">${rubyKata(k.kanji, k.hiragana)}</div>
-          <p class="muted">Ketuk untuk melihat arti</p></div>
-        <div class="muka belakang"><div class="arti">${esc(k.arti)}</div>
-          <div class="baca">${esc(k.kanji)}・${esc(k.hiragana)}</div></div>
+        <div class="muka">${depan}</div>
+        <div class="muka belakang">${belakang}</div>
       </div></div>
       <div class="nav2"><button class="btn big" id="bPrev" ${i === 0 ? 'disabled' : ''}>← Sebelumnya</button>
         ${i < urut.length - 1 ? '<button class="btn big primary" id="bNext">Berikutnya →</button>'
@@ -530,6 +537,12 @@ async function viewKartu(deck, bab, hari) {
       <p class="muted center" style="font-size:14px">Geser kartu ke kiri/kanan untuk pindah</p>`;
     document.getElementById('bPrev').onclick = mundur;
     const bn = document.getElementById('bNext'); if (bn) bn.onclick = maju;
+    document.getElementById('bMode').onclick = () => {
+      mode = mode === 'jp' ? 'id' : 'jp';
+      localStorage.setItem('mn_fc_mode', mode);
+      balik = false; tampil();
+      toast(mode === 'jp' ? 'Mode: Jepang → Indonesia' : 'Mode: Indonesia → Jepang');
+    };
     document.getElementById('bAcak').onclick = () => { urut = acak(kartu); i = 0; balik = false; tampil(); toast('Urutan kartu diacak'); };
     const fc = document.getElementById('fc'); let x0 = null, geser = false;
     fc.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; geser = false; }, { passive: true });
